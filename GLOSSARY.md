@@ -20,6 +20,18 @@ _Avoid_: Subtask, step
 The calendar day a Task is meant to be worked on.
 _Avoid_: Due date, deadline, scheduled date
 
+**Planned time**:
+The optional start and end within a Task's Planned day when the user means to do it; only a Task with a Planned time takes a place in the Calendar's hours, and a Task has at most one.
+_Avoid_: Time block, slot, scheduled time
+
+**Suggested time**:
+A Planned time the Assistant proposes for a Task, shown pencilled in on the Calendar; it changes nothing until the user accepts it.
+_Avoid_: Auto-schedule, AI block, recommendation
+
+**Event**:
+Anything on the Calendar with a start and end that is not a Task, such as the gym from 10 to 12, whether the user made it in nexo or it came from a Calendar account or a Subscription; only Events made in nexo can be moved.
+_Avoid_: Time block, appointment, meeting
+
 **Carried-over Task**:
 An open Task whose Planned day is before today, shown on Today until it is done or deleted.
 _Avoid_: Overdue, rolled-over, late task
@@ -31,6 +43,18 @@ _Avoid_: History, archive, completed list
 **Today**:
 The user's day, showing the Tasks they mean to work on today.
 _Avoid_: Home, dashboard, landing page
+
+**Calendar**:
+The feature showing the user's time across days. Also each named, coloured set of entries within it that the user can switch on or off: nexo's own Calendar, which is the default, and those brought in by a Calendar account or a Subscription.
+_Avoid_: Schedule, planner, agenda
+
+**Calendar account**:
+One of the user's own Google accounts whose Calendars nexo shows; the user may connect several.
+_Avoid_: Calendar connection, linked calendar
+
+**Subscription**:
+A calendar link (iCal/ICS) the user pastes into nexo, bringing in a Calendar that nexo only reads.
+_Avoid_: Feed, ICS calendar, imported calendar
 
 **Focus**:
 The one feature filling the middle of nexo; any feature can be the Focus, and focusing another one turns the current Focus into a Panel.
