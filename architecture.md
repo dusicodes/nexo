@@ -51,8 +51,11 @@ calendar, email, reading, and code in one quiet place, plus an assistant that tu
 day's inputs into a plan. One user, one data set, no sharing or team machinery. Source of
 truth: `PRD.md`.
 
-**v1 direction (selected):** the daily planning loop with GitHub and reading inputs. The
-assistant plans the day from the todo list and produces a daily summary; a git dashboard
+**v1 direction (selected):** the daily planning loop with calendar, GitHub and reading
+inputs, built in that order after Tasks. The calendar shows nexo's own Events and timed
+Tasks, Subscriptions (ICS links) and Google Calendar accounts, read first and writable
+later; the assistant plans the day from the todo list, proposes when to do the day's
+Tasks, and produces a daily summary; a git dashboard
 surfaces unfinished PRs, reviews waiting on the user, and "what to build next"; a reading
 list captures and organizes saved articles. Everything else in the PRD is deferred beyond
 v1. Nothing in this paragraph is implemented; it is the selected direction for v1.
@@ -277,7 +280,9 @@ minimal OAuth scopes, a local cache of fetched data, and no background writes.
 | GitHub | Unfinished PRs, reviews waiting on the user, activity feeding "what to build next" | `selected` for v1 | Read-first dashboard; any write actions `proposed` and per-action confirmed |
 | Reading list | Save, organize, and read later; web articles first, PDF/EPUB later | `selected` for v1 | Local data; formats beyond web `proposed` |
 | Email (Gmail / Microsoft) | Aggregate inbox streams into one triage view | `deferred` (post-v1) | Read-first; sending is per-action confirmed |
-| Calendar (Google Calendar / CalDAV / Notion) | Events plus AI time-blocking proposals | `deferred` (post-v1) | Read events; writes per-action confirmed |
+| Calendar subscriptions (ICS links) | Show a pasted calendar link as a read-only Calendar | `selected` for v1 | Permanently read |
+| Google Calendar | Several Calendar accounts, all their calendars, beside nexo's own Events | `selected` for v1 | Read first; writes (pushing nexo Events and timed Tasks) `selected` later in v1, per-action confirmed |
+| Notion calendar | Notion as a calendar source | `deferred` (post-v1) | Read |
 | Feeds (RSS, news, curated YouTube) | Tech digest | `deferred` (post-v1) | Read |
 | Finance | Read-only view of accounts and balances | `deferred` (post-v1) | Permanently read-only; no write actions of any kind |
 
@@ -349,8 +354,10 @@ Newsreader for nexo's own, ink marks), which every later surface follows; the ru
 in `CODING_STANDARDS.md`, "Design language" (issue #36). Text contrast is tested; the
 look itself was checked by hand in a browser.
 
-**Selected v1 direction (from `PRD.md`):** the daily planning loop with GitHub and
-reading inputs: the assistant plans the day from the todo list, produces a daily summary;
+**Selected v1 direction (from `PRD.md`):** the daily planning loop with calendar,
+GitHub and reading inputs: the calendar shows nexo's own Events, timed Tasks,
+Subscriptions and Google Calendar accounts; the assistant plans the day from the todo
+list, proposes when to do the day's Tasks, produces a daily summary;
 the git dashboard surfaces unfinished PRs and pending reviews; the reading list captures
 and organizes saved articles. Unbuilt; do not read "selected for v1" as "shipped".
 
@@ -362,10 +369,12 @@ out-of-scope sections, and change only with the PRD):
   the provider adapter; the tool permission registry and confirmation UI; CI. The first
   part landed with the foundation slice (issue #2), and the first repository (Tasks)
   with issue #35; further repositories, the registry, and confirmation UI remain.
-- **Phase 1, v1:** the daily planning loop, todo list, read-first GitHub dashboard, and
-  reading list from the PRD's v1 scope.
-- **Phase 2 (deferred):** calendar with AI time-blocking (Google Calendar / Notion) and
-  email inbox aggregation.
+- **Phase 1, v1:** in order: todo list (Today); calendar, starting with the Focus/Panel
+  shell and nexo's own Events and timed Tasks, then Subscriptions, then read-only Google
+  Calendar accounts, then Google writes; read-first GitHub dashboard; reading list; the
+  daily planning loop with AI time-blocking. Calendar moved here from Phase 2 on
+  2026-11-27 (spec issue below).
+- **Phase 2 (deferred):** Notion calendar integration and email inbox aggregation.
 - **Phase 3 (deferred):** feeds/digest, read-only finance widgets, multi-device sync, and
   local models if the desktop path warrants them.
 
@@ -395,9 +404,15 @@ out-of-scope sections, and change only with the PRD):
   local midnight, and the column stays portable to SQLite (`implemented` for the Planned
   day, issue #35; the completion day follows with issue #30).
 
+- **D12** nexo's own times are wall-clock, outside times are instants: a Task's Planned
+  time and a nexo Event's start and end are local `YYYY-MM-DD` + `HH:MM` text (D11 to
+  the minute); Events from Subscriptions and Calendar accounts are cached as UTC instants
+  or all-day days and shown in the browser's zone (`selected`; ADR
+  `docs/adr/0002-nexo-times-are-wall-clock-outside-times-are-instants.md`).
+
 **Recording further decisions:** significant decisions beyond this list get a dated entry
 in the change log below; decisions with long-term consequences also get a short ADR in
-`docs/architecture/decisions/` once the docs tree exists.
+`docs/adr/`.
 
 ## 14. Open questions
 
@@ -442,10 +457,16 @@ should treat it that way.
 
 **How to record decisions:** add a dated entry below (date - change - why - PR or issue
 link); update section 13 for lasting decisions; write a short ADR in
-`docs/architecture/decisions/` for decisions with long-term consequences.
+`docs/adr/` for decisions with long-term consequences.
 
 **Change log:**
 
+- 2026-11-27 - Calendar moved into v1, next after Tasks: nexo's own Events and timed
+  Tasks first, built together with the Focus/Panel shell (ADR-0001), then Subscriptions
+  (ICS links), read-only Google Calendar accounts, and Google writes; AI time-blocking
+  joins the planning loop. Why: the owner wants to use nexo day to day as soon as
+  possible, and a todo list plus a calendar covers that. D12 and ADR-0002 record how
+  times are stored. Updates sections 3, 10, 12 and 13, and `PRD.md`.
 - 2026-11-26 - Today, the first product slice (issue #35, spec #29): a `tasks` table and
   the Tasks module as the first repository; the signed-in home page becomes Today, a
   client page that sends the browser's local day to session-checked Server Functions.

@@ -1,4 +1,4 @@
-<!-- Reference mockup for ADR 0001 (floating Panels around a Focus). Published at https://claude.ai/artifact/LHs76Tw8xj2sP8DYof6qRw. Open this file in a browser to try it; example data only. -->
+<!-- Reference mockup for ADR 0001 (floating Panels around a Focus), with the Calendar Focus from spec #39. Published at https://claude.ai/artifact/LHs76Tw8xj2sP8DYof6qRw. Open this file in a browser to try it; example data only. -->
 <title>nexo Floating Panels</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -157,6 +157,83 @@ h3 { margin: 36px 0 10px; font-weight: 400; font-size: 16px; color: var(--muted)
 #reset:hover { color: var(--muted); text-decoration: underline; }
 #help { position: fixed; right: calc(20px + env(safe-area-inset-right, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 100; margin: 0; color: var(--faint); font-size: 13px; text-align: right; }
 
+#stage[data-focus="calendar"] .panel .mini[data-tdrag] { cursor: grab; }
+/* The Assistant's suggested times: pencilled in, dashed, in the Assistant's italic voice, until the owner accepts them */
+.ask-times { color: var(--link); font-size: 15px; }
+.ask-times:hover { text-decoration: underline; }
+.offer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-top: 16px; padding: 10px 14px; border-radius: 12px; background: var(--well); }
+.offer p { margin: 0; flex: 1 1 280px; color: var(--muted); font-size: 16px; }
+.offer button { font-size: 14px; color: var(--muted); }
+.offer button.yes { color: var(--ink); }
+.offer button:hover { text-decoration: underline; }
+.sg { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; padding: 3px 7px; border-radius: 8px; font-size: 12.5px; line-height: 1.3; overflow: hidden; z-index: 2;
+  border: 1.5px dashed var(--link); background: color-mix(in srgb, var(--link) 9%, var(--ground)); animation: pencil 420ms ease-out both; }
+.sg .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 34px; }
+.sg .meta { font-size: 11.5px; color: var(--link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sg .acts { position: absolute; top: 2px; right: 4px; display: flex; gap: 2px; }
+.sg .acts button { width: 16px; color: var(--muted); font-size: 13px; line-height: 16px; }
+.sg .acts button:hover { color: var(--ink); }
+@keyframes pencil { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sg { animation: none; } }
+/* Calendar Focus: an hour grid per day, a strip on top for untimed Tasks and all-day Events */
+.column.wide { max-width: min(1200px, calc(100vw - 140px)); }
+.cal-bar { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
+.cal-ctrl { display: flex; align-items: center; gap: 18px; }
+.cal-ctrl .tabs { margin: 0; }
+.stepper { display: flex; align-items: center; gap: 2px; }
+.stepper button { color: var(--muted); padding: 2px 8px; font-size: 15px; }
+.stepper button:hover { color: var(--ink); }
+.stepper .serif { font-size: 15px; }
+.cals { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.cal-chip { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 4px 10px 4px 8px; border-radius: 999px; background: var(--well); }
+.cal-chip::before { content: ""; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; background: var(--tint); border: 1.5px solid var(--tint); }
+.cal-chip .src { color: var(--faint); font-size: 12px; }
+.cal-chip[aria-pressed="false"] { color: var(--faint); }
+.cal-chip[aria-pressed="false"]::before { background: transparent; }
+.grid-wrap { margin-top: 18px; overflow-x: auto; padding-bottom: 8px; }
+.cal { display: grid; grid-template-columns: 44px repeat(var(--n), minmax(0, 1fr)); }
+.cal.week { min-width: 600px; }
+.dhead { display: flex; gap: 6px; align-items: baseline; padding: 0 6px 8px; font-size: 13px; color: var(--muted); text-align: left; }
+.dhead b { font-weight: 500; font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dhead.today b { color: var(--link); }
+.dhead:hover b { text-decoration: underline; text-decoration-thickness: 1.5px; }
+.gut { font-size: 12px; color: var(--faint); padding-top: 9px; }
+.strip { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 30px; padding: 6px 4px; border-left: 1px solid var(--well); border-bottom: 1px solid var(--well); }
+.cal.day .strip { flex-direction: row; flex-wrap: wrap; }
+.strip.over { background: var(--well); }
+.stk { display: flex; gap: 6px; align-items: center; min-width: 0; padding: 3px 7px; border-radius: 7px; background: var(--well); font-size: 12.5px; cursor: grab; touch-action: none; user-select: none; }
+.stk .box, .tk .box { width: 10px; height: 10px; margin: 0; border-width: 1.25px; }
+.stk span, .allday { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.stk.done span { color: var(--faint); text-decoration: line-through; }
+.allday { padding: 3px 7px; border-radius: 7px; font-size: 12.5px; background: color-mix(in srgb, var(--tint) 24%, var(--ground)); }
+.hours { position: relative; }
+.hours span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.daybody { position: relative; border-left: 1px solid var(--well); background-image: linear-gradient(var(--well) 1px, transparent 1px); background-size: 100% 44px; cursor: crosshair; touch-action: none; }
+.ev, .tk { position: absolute; box-sizing: border-box; padding: 3px 7px; border-radius: 8px; font-size: 12.5px; line-height: 1.3; overflow: hidden; user-select: none; touch-action: none; }
+.ev { background: color-mix(in srgb, var(--tint) 26%, var(--ground)); cursor: default; }
+.ev.own { cursor: grab; }
+.ev .meta, .tk .meta { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev .t, .tk .t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk { display: flex; gap: 6px; align-items: flex-start; background: var(--ground); border: 1.5px solid color-mix(in srgb, var(--ink) 34%, transparent); cursor: grab; }
+.tk .box { margin-top: 2px; }
+.tk > div { min-width: 0; }
+.tk.done .t { color: var(--faint); text-decoration: line-through; }
+.past { opacity: .55; }
+.held { z-index: 5; box-shadow: 0 10px 26px var(--shadow); opacity: 1; }
+.grip { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+.grip::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 16px; margin-left: -8px; height: 2px; border-radius: 2px; background: currentColor; opacity: 0; }
+.ev:hover .grip::after, .tk:hover .grip::after { opacity: .35; }
+.del { position: absolute; top: 1px; right: 5px; color: var(--muted); font-size: 14px; opacity: 0; }
+.ev.own:hover .del { opacity: 1; }
+.ev-title { width: 100%; padding: 0; border: 0; outline: none; background: none; font-size: 12.5px; }
+.ev-title::placeholder { font-family: var(--serif); font-style: italic; color: var(--muted); }
+.now { position: absolute; left: -1px; right: 0; z-index: 3; border-top: 1.5px solid var(--link); pointer-events: none; }
+.now::before { content: ""; position: absolute; left: -4px; top: -4.5px; width: 7px; height: 7px; border-radius: 50%; background: var(--link); }
+.when { width: 150px; flex: none; border: 0; outline: none; background: var(--well); border-radius: 8px; padding: 3px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.when::placeholder { font-family: var(--serif); font-style: italic; color: var(--faint); }
+.panel .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--tint); margin-right: 7px; }
+.panel .ring { display: inline-block; width: 7px; height: 7px; box-sizing: border-box; border-radius: 50%; border: 1.25px solid var(--muted); margin-right: 7px; }
+
 @media (max-width: 760px) {
   #nav { display: flex; }
   .panel, .slip, #reset, #help { display: none; }
@@ -183,6 +260,23 @@ const ACCOUNTS = { personal: { label: "Personal", tint: "sea" }, school: { label
 const TINTS = ["clay", "moss", "sea", "plum", "ochre"];
 const TILT = { assistant: -0.6, today: 0.7, calendar: -0.8, email: 0.5, "email-personal": -0.5, "email-school": 0.8, github: 0.6, reading: -0.7 };
 
+// The example week: Monday 23 to Sunday 29 November 2026; "now" is Thursday 26th at 10:40.
+const TODAY = "2026-11-26", NOW = 10 * 60 + 40, H0 = 7, H1 = 23, HPX = 44;
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const date = (iso) => new Date(iso + "T12:00:00Z");
+const addDays = (iso, n) => { const d = date(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const D = (i) => addDays("2026-11-23", i);
+const hm = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
+const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const CALS = {
+  nexo: { label: "nexo", tint: "clay", src: "your own" },
+  personal: { label: "Personal", tint: "sea", src: "Google" },
+  school: { label: "Work & school", tint: "plum", src: "Google" },
+  uni: { label: "Uni timetable", tint: "moss", src: "ICS link" },
+  holidays: { label: "US holidays", tint: "ochre", src: "ICS link" },
+};
+
 const state = {
   focus: "assistant",
   layout: null,                                   // feature -> { x, y } while floating
@@ -192,20 +286,32 @@ const state = {
   order: [],
   picking: null,
   emailTab: "all",
+  overCal: ["today"],                             // Panels floating over the Calendar Focus instead of tucked
+  cal: { view: "week", offset: 0, day: TODAY, off: load("nexo-proto-cals-off") || [], editing: null, held: null, suggest: null },
   tasks: [
-    { id: 1, title: "Plan the Previous view", done: false, hint: "from Tuesday" },
-    { id: 2, title: "Email the hiring manager", done: false, details: "Ask about the take-home deadline\nhttps://mail.google.com" },
-    { id: 3, title: "Review feedback on #37", done: false },
-    { id: 4, title: "Read the PGlite release notes", done: false },
-    { id: 5, title: "Pay rent", done: true },
+    { id: 1, title: "Plan the Previous view", done: false, day: D(1), start: hm("14:00"), end: hm("16:00") },
+    { id: 2, title: "Email the hiring manager", done: false, day: D(3), start: hm("10:00"), end: hm("10:30"), details: "Ask about the take-home deadline\nhttps://mail.google.com" },
+    { id: 3, title: "Review feedback on #37", done: false, day: D(3), start: hm("15:00"), end: hm("16:00") },
+    { id: 4, title: "Read the PGlite release notes", done: false, day: D(3) },
+    { id: 5, title: "Pay rent", done: true, day: D(3) },
+    { id: 6, title: "Book flights for Christmas", done: false, day: D(4) },
+    { id: 7, title: "Clean my room", done: false, day: D(5), start: hm("14:00"), end: hm("15:00") },
   ],
   messages: [{ from: "assistant", text: "Morning. You have 4 open Tasks, one carried over from Tuesday, and a call with the hiring manager at 11:00. Want a suggested order?" }],
 };
 const EVENTS = [
-  { time: "09:30", end: "09:45", title: "Standup", where: "Google Meet", past: true },
-  { time: "11:00", end: "11:30", title: "Call with the hiring manager", where: "Phone" },
-  { time: "14:00", end: "15:30", title: "Deep work: Previous view", where: "Blocked by the Assistant" },
-  { time: "17:30", end: "18:30", title: "Gym", where: "Pure Gym, Leeds" },
+  ...[0, 1, 2, 3, 4].map((i) => ({ id: `su${i}`, cal: "school", day: D(i), start: hm("09:30"), end: hm("09:45"), title: "Standup", where: "Google Meet" })),
+  { id: "l1", cal: "uni", day: D(0), start: hm("13:00"), end: hm("15:00"), title: "Lecture: Distributed systems", where: "Roger Stevens LT 7" },
+  { id: "l2", cal: "uni", day: D(2), start: hm("11:00"), end: hm("13:00"), title: "Lecture: Distributed systems", where: "Roger Stevens LT 7" },
+  { id: "l3", cal: "uni", day: D(3), start: hm("13:00"), end: hm("14:30"), title: "Lab: Consensus", where: "Bragg 2.05" },
+  { id: "cw", cal: "uni", day: D(4), allDay: true, title: "Coursework 2 due" },
+  { id: "tg", cal: "holidays", day: D(3), allDay: true, title: "Thanksgiving" },
+  { id: "hm", cal: "personal", day: D(3), start: hm("11:00"), end: hm("11:30"), title: "Call with the hiring manager", where: "Phone" },
+  { id: "mum", cal: "personal", day: D(6), start: hm("18:00"), end: hm("20:00"), title: "Dinner at Mum's", where: "Headingley" },
+  { id: "dn", cal: "nexo", day: D(1), start: hm("15:00"), end: hm("15:45"), title: "Dentist", where: "Park Lane Dental" },
+  { id: "g1", cal: "nexo", day: D(3), start: hm("17:30"), end: hm("18:30"), title: "Gym", where: "Pure Gym, Leeds" },
+  { id: "cs", cal: "nexo", day: D(4), start: hm("16:00"), end: hm("17:00"), title: "Coffee with Sam" },
+  { id: "g2", cal: "nexo", day: D(5), start: hm("10:00"), end: hm("12:00"), title: "Gym", where: "Pure Gym, Leeds" },
 ];
 const EMAILS = [
   { account: "personal", from: "Acme hiring team", subject: "Your take-home: deadline moved to Monday", time: "08:12", important: true },
@@ -216,6 +322,17 @@ const EMAILS = [
   { account: "school", from: "Library", subject: "Your loan is due back on Monday", time: "Wed" },
   { account: "personal", from: "Substack", subject: "This week in local-first", time: "Tue" },
 ];
+// What Today lists: Tasks planned for today, plus open ones from earlier days (Carried-over Tasks) first.
+const carried = (t) => !t.done && t.day < TODAY;
+const todays = () => [...state.tasks.filter(carried), ...state.tasks.filter((t) => t.day === TODAY)];
+const visible = (e) => !state.cal.off.includes(e.cal);
+// What's on today with a time, events and timed Tasks together, in order.
+function agenda() {
+  return [...EVENTS.filter((e) => e.day === TODAY && !e.allDay && visible(e)).map((e) => ({ title: e.title, start: e.start, tint: CALS[e.cal].tint })),
+    ...state.tasks.filter((t) => t.day === TODAY && t.start != null && !t.done).map((t) => ({ title: t.title, start: t.start, task: true }))]
+    .sort((a, b) => a.start - b.start);
+}
+
 const PULLS = [
   { n: 38, title: "feat(today): Details under a Task", state: "Review requested" },
   { n: 37, title: "feat(today): Today page where you write Tasks", state: "Changes requested" },
@@ -244,7 +361,7 @@ function defaultLayout() {
   const right = window.innerWidth - W - 32;
   return {
     calendar: { x: 36, y: 72 }, github: { x: 64, y: 330 }, reading: { x: 30, y: 570 },
-    today: { x: right - 16, y: 80 }, email: { x: right + 8, y: 380 }, assistant: { x: right - 10, y: 600 },
+    assistant: { x: right - 10, y: 80 }, email: { x: right + 8, y: 330 }, today: { x: right - 16, y: Math.max(560, window.innerHeight - 300) },
     "email-personal": { x: right - 180, y: 300 }, "email-school": { x: right - 160, y: 520 },
   };
 }
@@ -264,16 +381,15 @@ function chatHTML(messages, id) {
 function focusHTML(f) {
   if (f === "assistant") return `${heading("Thursday 26 November", "Good morning")}<div style="margin-top:36px">${chatHTML(state.messages, "chat-focus")}</div>`;
   if (f === "today") {
-    return `${heading("Thursday", "26 November")}<ul class="tasks">${state.tasks.map((t) => `
+    const hint = (t) => carried(t) ? `from ${DAYS[date(t.day).getUTCDay()]}` : t.start != null ? `${clock(t.start)}–${clock(t.end)}` : "";
+    return `${heading("Thursday", "26 November")}<ul class="tasks">${todays().map((t) => `
       <li class="task"><button class="box ${t.done ? "done" : ""}" data-toggle="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}"></button>
-        <div><div class="title ${t.done ? "done" : ""}">${esc(t.title)}${t.hint ? `<span class="hint serif">${t.hint}</span>` : ""}</div>
+        <div><div class="title ${t.done ? "done" : ""}">${esc(t.title)}${hint(t) ? `<span class="hint serif num">${hint(t)}</span>` : ""}</div>
         ${t.details ? `<div class="details">${linkify(t.details)}</div>` : ""}</div></li>`).join("")}
-      <li class="task"><span class="box ghost"></span><input id="new-task" class="write" placeholder="Write a Task…" aria-label="New Task"></li></ul>`;
+      <li class="task" style="align-items:center"><span class="box ghost" style="margin-top:0"></span><input id="new-task" class="write" placeholder="Write a Task…" aria-label="New Task">
+        <input id="new-when" class="when" placeholder="add a time, 14:00–15:00" aria-label="Planned time for the new Task"></li></ul>`;
   }
-  if (f === "calendar") {
-    return `${heading("Calendar", "4 events today")}<h3 class="serif">Thursday 26 November</h3>
-      ${EVENTS.map((e) => `<div class="row event ${e.past ? "past" : ""}"><span class="num time">${e.time}–${e.end}</span><div>${esc(e.title)}<div class="meta serif">${e.where}</div></div></div>`).join("")}`;
-  }
+  if (f === "calendar") return calendarHTML();
   if (f.startsWith("email")) {
     const only = accountOf(f);
     const pool = only ? [only] : combined();
@@ -295,20 +411,137 @@ function focusHTML(f) {
     ${ARTICLES.map((a) => `<div class="row">${esc(a.title)}<div class="meta serif">${a.source} · ${a.min} min</div></div>`).join("")}`;
 }
 
+// ---------- The Assistant's suggested times (example logic: first free gap that fits, 15 minutes after whatever came before)
+const guessLength = (t) => /^(read|email|pay|book|call)\b/i.test(t.title) ? 30 : 60;
+function suggestTimes() {
+  const out = [], LATEST = 20 * 60, days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(weekStart(), i)).filter((d) => d >= TODAY);
+  for (const d of days) {
+    const want = d === TODAY ? todays().filter((t) => !t.done && (t.start == null || carried(t))) : state.tasks.filter((t) => t.day === d && !t.done && t.start == null);
+    if (!want.length) continue;
+    const busy = [...EVENTS.filter((e) => e.day === d && !e.allDay).map((e) => ({ start: e.start, end: e.end, title: e.title })),
+      ...state.tasks.filter((t) => t.day === d && t.start != null && !t.done).map((t) => ({ start: t.start, end: t.end, title: t.title }))];
+    const earliest = d === TODAY ? Math.ceil((NOW + 20) / 15) * 15 : 9 * 60;
+    for (const t of want) {
+      const len = guessLength(t); busy.sort((a, b) => a.start - b.start);
+      let at = earliest, prev = null, found = null;
+      for (const b of [...busy, { start: LATEST, end: LATEST }]) {
+        if (b.end <= at) { prev = b; continue; }
+        if (b.start - at >= len) { found = { start: at, before: b.title, after: prev?.title }; break; }
+        at = Math.max(at, b.end + 15); prev = b;
+      }
+      if (!found || found.start + len > LATEST) continue;
+      const why = found.before ? `before ${found.before}` : found.after ? `after ${found.after}` : "a free stretch";
+      out.push({ id: t.id, day: d, start: found.start, end: found.start + len, why });
+      busy.push({ start: found.start, end: found.start + len, title: t.title });
+    }
+  }
+  return out;
+}
+function acceptSuggestion(s) {
+  Object.assign(state.tasks.find((t) => t.id === s.id), { day: s.day, start: s.start, end: s.end });
+  state.cal.suggest = state.cal.suggest.filter((x) => x !== s);
+  if (!state.cal.suggest.length) state.cal.suggest = null;
+}
+
+// ---------- Calendar Focus
+const weekStart = () => addDays("2026-11-23", state.cal.offset * 7);
+const shownDays = () => state.cal.view === "week" ? [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(weekStart(), i)) : [state.cal.day];
+const y = (m) => (m - H0 * 60) / 60 * HPX;
+const isPast = (day, end) => day < TODAY || (day === TODAY && end <= NOW);
+
+function rangeTitle(days) {
+  const a = date(days[0]), b = date(days.at(-1));
+  if (days.length === 1) return `${DAYS[a.getUTCDay()]} ${a.getUTCDate()} ${MONTHS[a.getUTCMonth()]}`;
+  return a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()} – ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`
+    : `${a.getUTCDate()} ${MONTHS[a.getUTCMonth()]} – ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`;
+}
+
+// Things that overlap in time share the column side by side.
+function lanes(items) {
+  items.sort((a, b) => a.start - b.start || b.end - a.end);
+  const out = []; let group = [], groupEnd = -1;
+  const flush = () => {
+    const ends = [];
+    for (const it of group) { let l = ends.findIndex((e) => e <= it.start); if (l < 0) { l = ends.length; ends.push(0); } ends[l] = it.end; it.lane = l; }
+    for (const it of group) it.lanes = ends.length;
+    out.push(...group); group = []; groupEnd = -1;
+  };
+  for (const it of items) { if (group.length && it.start >= groupEnd) flush(); group.push(it); groupEnd = Math.max(groupEnd, it.end); }
+  if (group.length) flush();
+  return out;
+}
+
+function blockHTML(it) {
+  const top = y(it.start), h = Math.max(y(it.end) - top, 18) - 2;
+  const pos = `top:${top}px;height:${h}px;left:calc(${it.lane} * 100% / ${it.lanes} + 2px);width:calc(100% / ${it.lanes} - 4px)`;
+  const time = `${clock(it.start)}–${clock(it.end)}`;
+  const held = state.cal.held === it.key ? "held" : "";
+  if (it.kind === "task") {
+    const t = it.ref;
+    return `<div class="tk ${t.done ? "done" : ""} ${isPast(t.day, t.end) ? "past" : ""} ${held}" data-tk="${t.id}" style="${pos}" title="Task · drag to move, drag the bottom edge to change its length">
+      <button type="button" class="box ${t.done ? "done" : ""}" data-toggle="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}"></button>
+      <div><span class="t">${esc(t.title)}</span>${h > 34 ? `<div class="meta serif">${carried(t) ? "carried over to today" : time}</div>` : ""}</div><span class="grip" data-resize></span></div>`;
+  }
+  const e = it.ref, own = e.cal === "nexo", c = CALS[e.cal];
+  const body = state.cal.editing === e.id
+    ? `<input id="ev-edit" class="ev-title" placeholder="Name this Event" aria-label="Event name" value="${esc(e.title)}">`
+    : `<span class="t">${esc(e.title)}</span>${h > 34 ? `<div class="meta serif">${time}${e.where ? ` · ${esc(e.where)}` : ""}</div>` : ""}`;
+  return `<div class="ev ${own ? "own" : ""} ${isPast(e.day, e.end) ? "past" : ""} ${held}" data-tint="${c.tint}" data-ev="${e.id}" style="${pos}"
+      title="${own ? "Your Event · drag to move, double-click to rename" : `${c.label} · from ${c.src}, read-only`}">${body}
+      ${own ? '<button type="button" class="del" data-del aria-label="Delete Event">×</button><span class="grip" data-resize></span>' : ""}</div>`;
+}
+
+function calendarHTML() {
+  const c = state.cal, days = shownDays();
+  const head = (d) => { const x = date(d); return `<button type="button" class="dhead ${d === TODAY ? "today" : ""}" data-dayview="${d}" title="Open this day">${DAYS[x.getUTCDay()].slice(0, 3)} <b>${x.getUTCDate()}</b></button>`; };
+  const strip = (d) => `<div class="strip" data-day="${d}">
+    ${EVENTS.filter((e) => e.day === d && e.allDay && visible(e)).map((e) => `<div class="allday" data-tint="${CALS[e.cal].tint}" title="${CALS[e.cal].label} · from ${CALS[e.cal].src}">${esc(e.title)}</div>`).join("")}
+    ${state.tasks.filter((t) => t.day === d && t.start == null).map((t) => `<div class="stk ${t.done ? "done" : ""}" data-stk="${t.id}" title="Drag into the hours to give it a time">
+      <button type="button" class="box ${t.done ? "done" : ""}" data-toggle="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}"></button><span>${esc(t.title)}</span></div>`).join("")}</div>`;
+  const body = (d) => {
+    const items = [
+      ...EVENTS.filter((e) => e.day === d && !e.allDay && visible(e)).map((e) => ({ kind: "event", key: e.id, ref: e, start: e.start, end: e.end })),
+      ...state.tasks.filter((t) => t.day === d && t.start != null).map((t) => ({ kind: "task", key: `t${t.id}`, ref: t, start: t.start, end: t.end })),
+    ];
+    const sugg = (state.cal.suggest || []).filter((s) => s.day === d).map((s) => {
+      const t = state.tasks.find((x) => x.id === s.id), top = y(s.start), h = y(s.end) - top - 2;
+      return `<div class="sg" style="top:${top}px;height:${h}px;left:2px;right:2px" title="Suggested by the Assistant">
+        <span class="t">${esc(t.title)}</span>${h > 34 ? `<span class="meta serif">${clock(s.start)}–${clock(s.end)} · ${esc(s.why)}</span>` : ""}
+        <span class="acts"><button type="button" data-sg-yes="${s.id}" aria-label="Put ${esc(t.title)} at ${clock(s.start)}">✓</button><button type="button" data-sg-no="${s.id}" aria-label="Dismiss this suggestion">×</button></span></div>`;
+    }).join("");
+    return `<div class="daybody" data-day="${d}" style="height:${(H1 - H0) * HPX}px">${d === TODAY ? `<div class="now" style="top:${y(NOW)}px"></div>` : ""}${lanes(items).map(blockHTML).join("")}${sugg}</div>`;
+  };
+  const hours = Array.from({ length: H1 - H0 }, (_, i) => i ? `<span style="top:${i * HPX}px">${String(H0 + i).padStart(2, "0")}:00</span>` : "").join("");
+  return `<div class="cal-bar"><div>${heading("Calendar", rangeTitle(days))}</div>
+      <div class="cal-ctrl"><div class="tabs" role="group" aria-label="Calendar view">
+        <button type="button" data-view="week" aria-pressed="${c.view === "week"}">Week</button><button type="button" data-view="day" aria-pressed="${c.view === "day"}">Day</button></div>
+        <button type="button" class="ask-times serif" data-suggest>Suggest times</button>
+        <div class="stepper"><button type="button" data-step="-1" aria-label="Previous ${c.view}">‹</button><button type="button" class="serif" data-step="0">Today</button><button type="button" data-step="1" aria-label="Next ${c.view}">›</button></div></div></div>
+    <div class="cals" role="group" aria-label="Calendars">${Object.entries(CALS).map(([k, v]) => `<button type="button" class="cal-chip" data-cal="${k}" data-tint="${v.tint}" aria-pressed="${!c.off.includes(k)}">${v.label} <span class="src serif">${v.src}</span></button>`).join("")}</div>
+    ${c.suggest ? `<div class="offer"><p class="serif">I found time for ${c.suggest.length === 1 ? "1 Task" : `${c.suggest.length} Tasks`} around your Events. Nothing moves until you say so.</p>
+      <button type="button" class="yes" data-sg-all>Place all</button><button type="button" data-sg-none>Dismiss</button></div>` : ""}
+    <div class="grid-wrap"><div class="cal ${c.view}" style="--n:${days.length}">
+      <div></div>${days.map(head).join("")}
+      <div class="gut serif">no time</div>${days.map(strip).join("")}
+      <div class="hours" style="height:${(H1 - H0) * HPX}px">${hours}</div>${days.map(body).join("")}
+    </div></div>`;
+}
+
 // ---------- Panel summaries
 function summaryHTML(f) {
   if (f === "today") {
-    const open = state.tasks.filter((t) => !t.done);
-    return `<div class="list">${[...open, ...state.tasks.filter((t) => t.done)].slice(0, 6).map((t) => `<div class="mini">
+    const list = todays(), open = list.filter((t) => !t.done);
+    return `<div class="list">${[...open, ...list.filter((t) => t.done)].slice(0, 6).map((t) => `<div class="mini" data-tdrag="${t.id}">
       <button type="button" class="box ${t.done ? "done" : ""}" data-toggle="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}"></button>
-      <span class="line ${t.done ? "done" : ""}">${esc(t.title)}</span></div>`).join("")}</div>
-      <p class="foot serif">${open.length} open · ${state.tasks.length - open.length} done</p>`;
+      <span class="line ${t.done ? "done" : ""}">${t.start != null && !carried(t) ? `<span class="num time">${clock(t.start)}</span>` : ""}${esc(t.title)}</span></div>`).join("")}</div>
+      <p class="foot serif">${open.length} open · ${list.length - open.length} done</p>`;
   }
   if (f === "calendar") {
-    const next = EVENTS.find((e) => !e.past);
-    return `<p class="next serif">Next: ${esc(next.title)} at ${next.time}</p>
-      <div class="list">${EVENTS.filter((e) => !e.past).map((e) => `<div class="line"><span class="num time">${e.time}</span>${esc(e.title)}</div>`).join("")}</div>
-      <p class="foot serif">${EVENTS.length} events today</p>`;
+    const all = agenda(), later = all.filter((x) => x.start >= NOW), next = later[0];
+    const events = all.filter((x) => !x.task).length;
+    return `${next ? `<p class="next serif">Next: ${esc(next.title)} at ${clock(next.start)}</p>` : `<p class="next serif">Nothing else today</p>`}
+      <div class="list">${later.map((x) => `<div class="line"><span class="num time">${clock(x.start)}</span>${x.task ? '<span class="ring"></span>' : `<span class="dot" data-tint="${x.tint}"></span>`}${esc(x.title)}</div>`).join("")}</div>
+      <p class="foot serif">${events} events · ${all.length - events} timed Tasks today</p>`;
   }
   if (f.startsWith("email")) {
     const only = accountOf(f);
@@ -334,8 +567,8 @@ function summaryHTML(f) {
 
 // The few lines a tucked slip shows when it peeks out.
 function peekHTML(f) {
-  if (f === "today") { const open = state.tasks.filter((t) => !t.done); return `<div class="line">${esc(open[0]?.title ?? "All done")}</div><div class="meta serif">${open.length} open</div>`; }
-  if (f === "calendar") { const n = EVENTS.find((e) => !e.past); return `<div class="line">${n.time} ${esc(n.title)}</div><div class="meta serif">next event</div>`; }
+  if (f === "today") { const open = todays().filter((t) => !t.done); return `<div class="line">${esc(open[0]?.title ?? "All done")}</div><div class="meta serif">${open.length} open</div>`; }
+  if (f === "calendar") { const n = agenda().find((x) => x.start >= NOW); return n ? `<div class="line">${clock(n.start)} ${esc(n.title)}</div><div class="meta serif">next up</div>` : `<div class="meta serif">Nothing else today</div>`; }
   if (f.startsWith("email")) { const pool = accountOf(f) ? [accountOf(f)] : combined(); const m = EMAILS.find((x) => x.important && pool.includes(x.account)); return `<div class="line">${esc(m.from)}</div><div class="meta serif">${EMAILS.filter((x) => x.important && pool.includes(x.account)).length} important</div>`; }
   if (f === "github") return `<div class="line">#${PULLS[0].n} ${esc(PULLS[0].title)}</div><div class="meta serif">${PULLS.length} reviews waiting</div>`;
   if (f === "reading") return `<div class="line">${esc(ARTICLES[0].title)}</div><div class="meta serif">${ARTICLES.length} saved</div>`;
@@ -344,13 +577,21 @@ function peekHTML(f) {
 
 // ---------- Rendering
 function render({ animate = false } = {}) {
-  $("focus").innerHTML = `<div class="column ${animate ? "enter" : ""}">${focusHTML(state.focus)}</div>`;
+  const scroll = $("focus").scrollTop, gridScroll = document.querySelector(".grid-wrap")?.scrollLeft ?? 0;
+  $("focus").innerHTML = `<div class="column ${state.focus === "calendar" ? "wide" : ""} ${animate ? "enter" : ""}">${focusHTML(state.focus)}</div>`;
+  if (!animate) { $("focus").scrollTop = scroll; const g = document.querySelector(".grid-wrap"); if (g) g.scrollLeft = gridScroll; }
+  $("stage").dataset.focus = state.focus;
+  $("help").textContent = state.focus === "calendar"
+    ? "Drag across empty hours to add an Event · drag a Task from the Today Panel or the top of a day into a time · pull a Panel in from the edge to keep it over the Calendar"
+    : "Drag a Panel off an edge to tuck it away · drag an account out of Email to give it its own Panel";
   $("nav").innerHTML = features().map((f) => `<button type="button" data-nav="${f}" ${f === state.focus ? 'aria-current="page"' : ""}>${LABEL[f]}</button>`).join("");
   $("panels").innerHTML = features().filter((f) => f !== state.focus).map((f) => {
     const tint = state.colors[f] ?? (accountOf(f) ? ACCOUNTS[accountOf(f)].tint : null);
     const tintAttr = tint ? `data-tint="${tint}"` : "";
     const z = 10 + state.order.indexOf(f);
-    const tuck = state.tucked[f];
+    // The Calendar's week needs the whole width, so while it is the Focus every Panel tucks to its nearer edge,
+    // unless the user has pulled it back out to float over the Calendar.
+    const tuck = state.tucked[f] || (state.focus === "calendar" && !state.overCal.includes(f) && { side: state.layout[f].x + W / 2 < window.innerWidth / 2 ? "left" : "right", y: state.layout[f].y });
     if (tuck) {
       return `<aside class="slip ${tuck.side}" data-slip="${f}" ${tintAttr} tabindex="0" role="button" aria-label="${LABEL[f]}, tucked away. Press Enter to focus."
           style="top:${tuck.y}px;z-index:${z}"><span class="spine">${LABEL[f]}</span><div class="peek">${peekHTML(f)}</div></aside>`;
@@ -382,7 +623,7 @@ function sendMessage(text, inputId) {
   if (!text.trim()) return;
   state.messages.push({ from: "you", text: text.trim() }); render(); $(inputId)?.focus();
   setTimeout(() => {
-    state.messages.push({ from: "assistant", text: "Do the hiring-manager email before your 11:00 call, then use the 14:00 block for the Previous view." });
+    state.messages.push({ from: "assistant", text: "Send the hiring-manager email before your 11:00 call, then the feedback on #37 fits at 15:00, after your lab." });
     const had = document.activeElement?.id; render(); if (had) $(had)?.focus();
   }, 700);
 }
@@ -396,6 +637,7 @@ document.addEventListener("pointerdown", (e) => {
   const f = el.dataset.panel || el.dataset.slip;
   raise(f); el.style.zIndex = 10 + state.order.indexOf(f);
   if (!chip && e.target.closest("input, button, a")) return;
+  if (state.focus === "calendar" && e.target.closest("[data-tdrag]")) return;   // a Task row: the Calendar handles it
   e.preventDefault();
   const r = el.getBoundingClientRect();
   drag = { el, f, chip, sx: e.clientX, sy: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
@@ -410,9 +652,10 @@ document.addEventListener("pointermove", (e) => {
       const a = drag.chip.dataset.account, f = `email-${a}`;
       state.detached.push(a); raise(f); render();
       drag = { ...drag, f, chip: null, el: document.querySelector(`[data-panel="${f}"]`), dx: 40, dy: 20 };
-    } else if (state.tucked[drag.f]) {
-      // Pulling a tucked slip out turns it back into a floating Panel.
-      delete state.tucked[drag.f]; render();
+    } else if (drag.el.classList.contains("slip")) {
+      // Pulling a tucked slip out turns it back into a floating Panel, over the Calendar too.
+      if (state.tucked[drag.f]) delete state.tucked[drag.f]; else state.overCal.push(drag.f);
+      render();
       drag = { ...drag, el: document.querySelector(`[data-panel="${drag.f}"]`), dx: W / 2, dy: 20 };
     }
     drag.el.classList.add("dragging");
@@ -437,11 +680,99 @@ document.addEventListener("pointerup", (e) => {
   } else if (p.x < -W * 0.35 || p.x > window.innerWidth - W * 0.65) {
     // Pushed off an edge: tuck it away there, and float it back in from a sensible spot later.
     state.tucked[d.f] = { side: p.x < 0 ? "left" : "right", y: p.y };
+    state.overCal = state.overCal.filter((x) => x !== d.f);
     state.layout[d.f] = { x: Math.max(24, Math.min(window.innerWidth - W - 24, p.x)), y: p.y };
   }
   persist(); render();
 });
 const inside = (e, el) => { const r = el.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
+
+// ---------- Calendar dragging: move and resize your own Events and timed Tasks, place untimed Tasks, draw new Events
+let cd = null, swallowClick = false;
+const snap = (m) => Math.round(m / 15) * 15;
+function hit(e) {
+  for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+    if (el.classList.contains("daybody")) { const r = el.getBoundingClientRect(); return { zone: "grid", day: el.dataset.day, min: H0 * 60 + (e.clientY - r.top) / HPX * 60 }; }
+    if (el.classList.contains("strip")) return { zone: "strip", day: el.dataset.day };
+  }
+  return null;
+}
+document.addEventListener("pointerdown", (e) => {
+  const row = state.focus === "calendar" && e.button === 0 && !e.target.closest("button") && e.target.closest("[data-tdrag]");
+  if (row) {
+    // A Task dragged out of the Today Panel: drop it in the hours to give it a time, or on a day's top strip.
+    const ref = state.tasks.find((t) => t.id === Number(row.dataset.tdrag));
+    cd = { type: "move", ref, key: `t${ref.id}`, task: true, grab: 20, sx: e.clientX, sy: e.clientY, moved: false };
+    e.preventDefault(); return;
+  }
+  if (e.button !== 0 || !e.target.closest("#focus .cal") || e.target.closest("input, .del, .dhead")) return;
+  const evEl = e.target.closest("[data-ev]"), tkEl = e.target.closest("[data-tk]"), stEl = e.target.closest("[data-stk]");
+  const h = hit(e);
+  if (evEl) {
+    const ref = EVENTS.find((x) => x.id === evEl.dataset.ev);
+    if (ref.cal !== "nexo" || state.cal.editing === ref.id) return;
+    cd = { type: e.target.closest("[data-resize]") ? "resize" : "move", ref, key: ref.id, grab: h.min - ref.start };
+  } else if (tkEl || stEl) {
+    const ref = state.tasks.find((t) => t.id === Number((tkEl || stEl).dataset.tk || stEl?.dataset.stk));
+    cd = { type: tkEl && e.target.closest("[data-resize]") ? "resize" : "move", ref, key: `t${ref.id}`, task: true, grab: tkEl ? h.min - ref.start : 20 };
+  } else if (h?.zone === "grid") {
+    cd = { type: "create", day: h.day, start: Math.min(snap(h.min - 7), H1 * 60 - 15) };
+  } else return;
+  cd.sx = e.clientX; cd.sy = e.clientY; cd.moved = false;
+  if (!e.target.closest("button")) e.preventDefault();
+});
+document.addEventListener("pointermove", (e) => {
+  if (!cd) return;
+  if (!cd.moved && Math.hypot(e.clientX - cd.sx, e.clientY - cd.sy) < 5) return;
+  cd.moved = true;
+  const h = hit(e);
+  if (cd.type === "create") {
+    if (!cd.ref) { cd.ref = { id: `n${Date.now()}`, cal: "nexo", day: cd.day, start: cd.start, end: cd.start + 15, title: "" }; EVENTS.push(cd.ref); cd.key = cd.ref.id; }
+    if (h?.zone === "grid" && h.day === cd.day) cd.ref.end = Math.min(H1 * 60, Math.max(cd.start + 15, snap(h.min)));
+  } else if (cd.type === "resize") {
+    if (h?.zone === "grid" && h.day === cd.ref.day) cd.ref.end = Math.min(H1 * 60, Math.max(cd.ref.start + 15, snap(h.min)));
+  } else if (h?.zone === "grid") {
+    const len = cd.ref.start != null ? cd.ref.end - cd.ref.start : 60;
+    cd.ref.day = h.day; cd.ref.start = Math.max(H0 * 60, Math.min(H1 * 60 - len, snap(h.min - cd.grab))); cd.ref.end = cd.ref.start + len;
+  } else if (h?.zone === "strip" && cd.task) {
+    cd.ref.day = h.day; cd.ref.start = cd.ref.end = null; cd.grab = 20;
+  }
+  state.cal.held = cd.key; render();
+  document.querySelectorAll(".strip").forEach((s) => s.classList.toggle("over", cd.task && h?.zone === "strip" && s.dataset.day === h.day));
+});
+document.addEventListener("pointerup", () => {
+  if (!cd) return;
+  const d = cd; cd = null; state.cal.held = null;
+  if (d.moved) { swallowClick = true; setTimeout(() => { swallowClick = false; }); }
+  if (d.type === "create") {
+    if (!d.ref) { d.ref = { id: `n${Date.now()}`, cal: "nexo", day: d.day, start: d.start, end: Math.min(H1 * 60, d.start + 60), title: "" }; EVENTS.push(d.ref); }
+    state.cal.editing = d.ref.id; render(); $("ev-edit")?.focus(); return;
+  }
+  if (d.moved) render();
+});
+document.addEventListener("click", (e) => { if (swallowClick) { swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+function finishEditing(save) {
+  const id = state.cal.editing; if (!id) return;
+  const ev = EVENTS.find((x) => x.id === id), input = $("ev-edit");
+  if (save && input) ev.title = input.value.trim();
+  state.cal.editing = null;
+  if (!ev.title) EVENTS.splice(EVENTS.indexOf(ev), 1);
+  render();
+}
+document.addEventListener("focusout", (e) => { if (e.target.id === "ev-edit") finishEditing(true); });
+document.addEventListener("dblclick", (e) => {
+  const el = e.target.closest("[data-ev]"); if (!el) return;
+  const ev = EVENTS.find((x) => x.id === el.dataset.ev);
+  if (ev.cal === "nexo") { state.cal.editing = ev.id; render(); $("ev-edit")?.select(); }
+});
+// "14:00–15:00", "2-3" or "9:30 - 10": small hours mean the afternoon.
+function parseWhen(s) {
+  const m = s.match(/^\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:-|–|to)\s*(\d{1,2})(?:[:.](\d{2}))?\s*$/i);
+  if (!m) return null;
+  const at = (h, mm) => { h = Number(h); if (h < H0) h += 12; return h * 60 + Number(mm || 0); };
+  const start = at(m[1], m[2]), end = at(m[3], m[4]);
+  return end > start && end <= 24 * 60 ? { start, end } : null;
+}
 
 // ---------- Clicks and keys
 document.addEventListener("click", (e) => {
@@ -454,18 +785,45 @@ document.addEventListener("click", (e) => {
     state.picking = null; persist(); return render();
   }
   if (t.dataset.tab) { state.emailTab = t.dataset.tab; return render(); }
+  const c = state.cal;
+  if (t.closest("[data-suggest]")) {
+    const found = suggestTimes();
+    c.suggest = found.length ? found : null;
+    state.messages.push({ from: "assistant", text: found.length ? `I've pencilled in times for ${found.length} Tasks on your Calendar. Tick the ones you want.` : "Everything with a time already has one, or there's no free stretch left this week." });
+    return render();
+  }
+  if (t.dataset.sgYes) { acceptSuggestion(c.suggest.find((x) => x.id === Number(t.dataset.sgYes))); return render(); }
+  if (t.dataset.sgNo) { c.suggest = c.suggest.filter((x) => x.id !== Number(t.dataset.sgNo)); if (!c.suggest.length) c.suggest = null; return render(); }
+  if (t.closest("[data-sg-all]")) { [...c.suggest].forEach(acceptSuggestion); return render(); }
+  if (t.closest("[data-sg-none]")) { c.suggest = null; return render(); }
+  if (t.dataset.view) { c.view = t.dataset.view; if (c.view === "week") c.offset = Math.floor((date(c.day) - date("2026-11-23")) / 864e5 / 7); return render(); }
+  if (t.dataset.step !== undefined) {
+    const n = Number(t.dataset.step);
+    if (n === 0) { c.offset = 0; c.day = TODAY; } else if (c.view === "week") c.offset += n; else c.day = addDays(c.day, n);
+    return render();
+  }
+  const head = t.closest("[data-dayview]");
+  if (head) { c.view = "day"; c.day = head.dataset.dayview; return render(); }
+  const chip = t.closest("[data-cal]");
+  if (chip) { const k = chip.dataset.cal; c.off = c.off.includes(k) ? c.off.filter((x) => x !== k) : [...c.off, k]; save("nexo-proto-cals-off", c.off); return render(); }
+  if (t.closest("[data-del]")) { const ev = EVENTS.find((x) => x.id === t.closest("[data-ev]").dataset.ev); EVENTS.splice(EVENTS.indexOf(ev), 1); return render(); }
   if (t.dataset.nav) return setFocus(t.dataset.nav);
   if (t.dataset.toggle) { const task = state.tasks.find((x) => x.id === Number(t.dataset.toggle)); task.done = !task.done; render(); }
 });
 document.addEventListener("keydown", (e) => {
   const t = e.target;
   if ((t.classList?.contains("panel") || t.classList?.contains("slip")) && e.key === "Enter") return setFocus(t.dataset.panel || t.dataset.slip);
-  if (t.id === "new-task" && e.key === "Enter" && t.value.trim()) { state.tasks.push({ id: Date.now(), title: t.value.trim(), done: false }); render(); $("new-task").focus(); return; }
+  if ((t.id === "new-task" || t.id === "new-when") && e.key === "Enter" && $("new-task").value.trim()) {
+    const when = parseWhen($("new-when").value);
+    if ($("new-when").value.trim() && !when) { $("new-when").value = ""; $("new-when").placeholder = "Try 14:00–15:00"; $("new-when").focus(); return; }
+    state.tasks.push({ id: Date.now(), title: $("new-task").value.trim(), done: false, day: TODAY, ...(when || {}) }); render(); $("new-task").focus(); return;
+  }
+  if (t.id === "ev-edit" && (e.key === "Enter" || e.key === "Escape")) return finishEditing(e.key === "Enter");
   if ((t.id === "chat-focus" || t.id === "chat-panel") && e.key === "Enter") sendMessage(t.value, t.id);
 });
 $("reset").onclick = () => {
   ["nexo-proto-layout-v4", "nexo-proto-tucked", "nexo-proto-detached", "nexo-proto-colors"].forEach(forget);
-  state.tucked = {}; state.detached = []; state.colors = {}; state.focus = "assistant"; loadLayout(); render({ animate: true });
+  state.tucked = {}; state.detached = []; state.overCal = ["today"]; state.colors = {}; state.focus = "assistant"; loadLayout(); render({ animate: true });
 };
 
 loadLayout();

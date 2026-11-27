@@ -33,8 +33,12 @@ A single user, for personal use. nexo is a personal product, not a team or enter
 
 ### Personal calendar
 
+- nexo's own calendar: Events made in nexo, shown in Week and Day views, which the user can create, drag and resize.
+- Tasks with a Planned time take their place in the calendar's hours; Tasks without one sit at the top of their day, ready to drag into a time.
+- Subscriptions: paste a calendar (iCal/ICS) link to show that calendar, read-only.
+- Calendar accounts: connect one or more Google accounts and show all their calendars, read-only at first, later writable with per-action confirmation.
 - AI time-blocking: the assistant proposes when to do the day's tasks.
-- Integration with Google Calendar and Notion.
+- Integration with Notion.
 
 ### Tech digest
 
@@ -63,9 +67,10 @@ A single user, for personal use. nexo is a personal product, not a team or enter
 
 ## v1 scope
 
-The first slice is the daily planning loop plus the git dashboard and reading list:
+The first slice is the daily planning loop plus the calendar, git dashboard and reading list, built in that order after Tasks: the calendar first, because the owner wants to use nexo day to day as soon as possible, then the git dashboard and reading list, then the assistant's planning.
 
-- The assistant plans the day from the todo list and produces a daily summary.
+- The calendar shows nexo's own Events and timed Tasks, Subscriptions, and Google Calendar accounts (read first, writes later).
+- The assistant plans the day from the todo list, proposes when to do the day's Tasks (AI time-blocking), and produces a daily summary.
 - The git dashboard surfaces unfinished PRs, pending reviews, and next-build suggestions.
 - The reading list captures and organizes saved articles.
 
@@ -74,7 +79,7 @@ The first slice is the daily planning loop plus the git dashboard and reading li
 Deferred beyond v1:
 
 - Unified inbox for work, school, and personal streams.
-- Calendar with AI time-blocking and Google Calendar / Notion integration.
+- Notion calendar integration.
 - Tech digest (RSS, news, curated YouTube).
 - Read-only finance widgets.
 
