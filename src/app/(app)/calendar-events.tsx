@@ -1,0 +1,371 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { cn } from "cn";
+import {
+  fromMinutes,
+  MINUTES_PER_DAY,
+  SNAP_MINUTES,
+  sideBySide,
+  snap,
+  toMinutes,
+} from "@/calendar/times";
+import type { CalendarEvent, EventTimes } from "@/events/events";
+import type { LocalDate } from "@/tasks/local-date";
+import { isSaving } from "./use-events";
+
+/**
+ * nexo's own Events in the Calendar's hours (issue #41): click or drag across
+ * empty hours to make one and name it, drag it to move it (to another day
+ * too), drag its bottom edge to change its length, double-click or Enter to
+ * rename it, and × or Delete to delete it with Undo. Everything snaps to a
+ * quarter hour.
+ */
+
+/** Marks a day's hours, so a drag can tell which day the pointer is over. */
+export const DAY_HOURS = "data-day-hours";
+
+/** A pointer must travel this far before a press becomes a drag. */
+const DRAG_PX = 4;
+
+/** A new Event made with a click lasts an hour. */
+const CLICKED_MINUTES = 60;
+
+/** The id the Event being drawn has until it is named and saved. */
+export const DRAFT_ID = "draft";
+
+type Drag =
+  | { kind: "create"; day: LocalDate; from: number; times: EventTimes }
+  | { kind: "move"; event: CalendarEvent; grab: number; times: EventTimes }
+  | { kind: "resize"; event: CalendarEvent; times: EventTimes };
+
+const sameTimes = (a: EventTimes, b: EventTimes) =>
+  a.day === b.day && a.start === b.start && a.end === b.end;
+
+/** The id of the Event a drag is holding, which floats above the rest. */
+export const heldId = (drag: Drag | null): string | null =>
+  drag === null ? null : drag.kind === "create" ? DRAFT_ID : drag.event.id;
+
+type Pressed = { drag: Drag; x: number; y: number; moved: boolean };
+
+/** The day's hours under the pointer, and how many minutes into that day it is. */
+function pointAt(x: number, y: number): { day: LocalDate; minutes: number } | null {
+  for (const element of document.elementsFromPoint(x, y)) {
+    const day = element.getAttribute(DAY_HOURS);
+    if (day !== null) {
+      const top = element.getBoundingClientRect().top;
+      return { day, minutes: ((y - top) / element.clientHeight) * MINUTES_PER_DAY };
+    }
+  }
+  return null;
+}
+
+const floorToSnap = (minutes: number) =>
+  Math.min(Math.floor(minutes / SNAP_MINUTES) * SNAP_MINUTES, MINUTES_PER_DAY - SNAP_MINUTES);
+
+/** The new Event a click at `from` makes on `day`. */
+const clicked = (day: LocalDate, from: number): EventTimes => ({
+  day,
+  start: fromMinutes(from),
+  end: fromMinutes(Math.min(from + CLICKED_MINUTES, MINUTES_PER_DAY)),
+});
+
+/** Where a drag has taken an Event, or the new one being drawn. */
+function dragTo(drag: Drag, at: { day: LocalDate; minutes: number }): EventTimes {
+  if (drag.kind === "create") {
+    // Drawn downwards from the press, or upwards above it.
+    const pointed = snap(at.minutes);
+    if (pointed === drag.from) {
+      // Back where it started, or a wobbly click: an hour, as a click makes.
+      return clicked(drag.day, drag.from);
+    }
+    const [start, end] =
+      pointed > drag.from ? [drag.from, pointed] : [pointed, drag.from + SNAP_MINUTES];
+    return {
+      day: drag.day,
+      start: fromMinutes(Math.max(start, 0)),
+      end: fromMinutes(Math.min(end, MINUTES_PER_DAY)),
+    };
+  }
+  const start = toMinutes(drag.event.start);
+  const end = toMinutes(drag.event.end);
+  if (drag.kind === "resize") {
+    const newEnd = Math.min(Math.max(snap(at.minutes), start + SNAP_MINUTES), MINUTES_PER_DAY);
+    return { day: drag.event.day, start: drag.event.start, end: fromMinutes(newEnd) };
+  }
+  const length = end - start;
+  const newStart = Math.min(Math.max(snap(at.minutes - drag.grab), 0), MINUTES_PER_DAY - length);
+  return { day: at.day, start: fromMinutes(newStart), end: fromMinutes(newStart + length) };
+}
+
+/**
+ * The pointer side of drawing, moving and resizing Events. Presses start on
+ * the hours or on an Event; the drag follows the pointer anywhere over the
+ * shown days, and lands when the pointer is let go.
+ */
+export function useEventDrag({
+  onDraw,
+  onReschedule,
+}: {
+  /** A new Event has been drawn (or clicked) and needs a name. */
+  onDraw: (times: EventTimes) => void;
+  onReschedule: (id: string, times: EventTimes) => void;
+}) {
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const pressed = useRef<Pressed | null>(null);
+  const handlers = useRef({ onDraw, onReschedule });
+  useEffect(() => {
+    handlers.current = { onDraw, onReschedule };
+  });
+
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const press = pressed.current;
+      if (press === null) {
+        return;
+      }
+      if (!press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_PX) {
+        return;
+      }
+      press.moved = true;
+      const at = pointAt(event.clientX, event.clientY);
+      if (at !== null) {
+        press.drag = { ...press.drag, times: dragTo(press.drag, at) };
+      }
+      setDrag(press.drag);
+    };
+    const release = () => {
+      const press = pressed.current;
+      pressed.current = null;
+      setDrag(null);
+      if (press === null) {
+        return;
+      }
+      const { drag: done, moved } = press;
+      if (done.kind === "create") {
+        handlers.current.onDraw(done.times);
+      } else if (moved && !sameTimes(done.times, done.event)) {
+        handlers.current.onReschedule(done.event.id, done.times);
+      }
+    };
+    // A touch that turns into a scroll is not a drag.
+    const cancel = () => {
+      pressed.current = null;
+      setDrag(null);
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", release);
+    document.addEventListener("pointercancel", cancel);
+    return () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", release);
+      document.removeEventListener("pointercancel", cancel);
+    };
+  }, []);
+
+  const press = (event: React.PointerEvent, start: (at: { day: LocalDate; minutes: number }) => Drag) => {
+    const at = pointAt(event.clientX, event.clientY);
+    if (event.button !== 0 || at === null) {
+      return;
+    }
+    pressed.current = { drag: start(at), x: event.clientX, y: event.clientY, moved: false };
+  };
+
+  return {
+    drag,
+    /** A press on a day's empty hours, which draws a new Event. */
+    pressHours: (event: React.PointerEvent) =>
+      press(event, (at) => {
+        const from = floorToSnap(at.minutes);
+        return { kind: "create", day: at.day, from, times: clicked(at.day, from) };
+      }),
+    /** A press on an Event: its bottom edge resizes it, anywhere else moves it. */
+    pressEvent: (event: React.PointerEvent, calendarEvent: CalendarEvent, edge: boolean) => {
+      // Keeps the press from selecting text or, on touch, scrolling.
+      event.preventDefault();
+      event.stopPropagation();
+      press(event, (at) =>
+        edge
+          ? { kind: "resize", event: calendarEvent, times: calendarEvent }
+          : {
+              kind: "move",
+              event: calendarEvent,
+              grab: at.minutes - toMinutes(calendarEvent.start),
+              times: calendarEvent,
+            },
+      );
+    },
+  };
+}
+
+/** The Events of one day as the grid shows them, with any drag or new Event drawn in. */
+export function eventsOfDay(
+  day: LocalDate,
+  events: CalendarEvent[],
+  drag: Drag | null,
+  draft: (EventTimes & { title: string }) | null,
+): CalendarEvent[] {
+  const shown = events.flatMap((event) => {
+    const moving = drag !== null && drag.kind !== "create" && drag.event.id === event.id;
+    const times = moving ? drag.times : event;
+    return times.day === day ? [{ ...event, ...times }] : [];
+  });
+  const drawing = drag?.kind === "create" ? { title: "", ...drag.times } : draft;
+  if (drawing !== null && drawing.day === day) {
+    shown.push({ id: DRAFT_ID, ...drawing });
+  }
+  return shown;
+}
+
+/** One day's Events, placed in its hours and side by side where they overlap. */
+export function DayEvents({
+  events,
+  hourPx,
+  heldId,
+  renamingId,
+  isPast,
+  onPress,
+  onRename,
+  onStopRenaming,
+  onTitle,
+  onDelete,
+}: {
+  events: CalendarEvent[];
+  hourPx: number;
+  /** The Event being dragged, which floats above the rest. */
+  heldId: string | null;
+  /** The Event whose title is being typed, the new one's included. */
+  renamingId: string | null;
+  isPast: (event: CalendarEvent) => boolean;
+  onPress: (event: React.PointerEvent, calendarEvent: CalendarEvent, edge: boolean) => void;
+  onRename: (calendarEvent: CalendarEvent) => void;
+  onStopRenaming: () => void;
+  onTitle: (calendarEvent: CalendarEvent, title: string) => void;
+  onDelete: (calendarEvent: CalendarEvent) => void;
+}) {
+  const placed = sideBySide(events);
+  return events.map((event) => {
+    const { column, columns } = placed.get(event.id) ?? { column: 0, columns: 1 };
+    const top = (toMinutes(event.start) / 60) * hourPx;
+    const height = Math.max(((toMinutes(event.end) - toMinutes(event.start)) / 60) * hourPx, 18) - 2;
+    const saving = isSaving(event);
+    const renaming = renamingId === event.id;
+    const time = `${event.start}–${event.end}`;
+    return (
+      <div
+        key={event.id}
+        role="group"
+        aria-label={`${event.title || "New Event"}, ${time}`}
+        tabIndex={saving || renaming ? undefined : 0}
+        className={cn(
+          "group/event absolute touch-none overflow-hidden rounded-lg bg-event px-[7px] py-[3px] text-[12.5px] leading-[1.3] text-foreground select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          saving ? "pointer-events-none" : "cursor-grab",
+          heldId === event.id && "z-20 cursor-grabbing shadow-[0_10px_26px_var(--panel-shadow)]",
+          heldId !== event.id && isPast(event) && "opacity-55",
+        )}
+        style={{
+          top,
+          height,
+          left: `calc(${column} * 100% / ${columns} + 2px)`,
+          width: `calc(100% / ${columns} - 4px)`,
+        }}
+        onPointerDown={(pointer) => {
+          if (!renaming && !(pointer.target as HTMLElement).closest("button")) {
+            onPress(pointer, event, false);
+          }
+        }}
+        onDoubleClick={() => onRename(event)}
+        onKeyDown={(key) => {
+          if (key.target !== key.currentTarget) {
+            return;
+          }
+          if (key.key === "Enter") {
+            key.preventDefault();
+            onRename(event);
+          } else if (key.key === "Delete" || key.key === "Backspace") {
+            key.preventDefault();
+            onDelete(event);
+          }
+        }}
+      >
+        {renaming ? (
+          <TitleInput
+            title={event.title}
+            onDone={(title) => onTitle(event, title)}
+            onCancel={onStopRenaming}
+          />
+        ) : (
+          <span className="block truncate">{event.title}</span>
+        )}
+        {height > 34 && (
+          <span className="block truncate font-serif text-[11.5px] italic tabular-nums">
+            {time}
+          </span>
+        )}
+        {!saving && !renaming && event.id !== DRAFT_ID && (
+          <>
+            <button
+              type="button"
+              aria-label={`Delete ${event.title}`}
+              className="absolute top-px right-[5px] text-sm text-foreground opacity-0 transition-opacity group-hover/event:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:outline-none"
+              onClick={() => onDelete(event)}
+            >
+              ×
+            </button>
+            <span
+              aria-hidden="true"
+              className="absolute inset-x-0 bottom-0 h-[7px] cursor-ns-resize after:absolute after:bottom-0.5 after:left-1/2 after:-ml-2 after:h-0.5 after:w-4 after:rounded-sm after:bg-current after:opacity-0 group-hover/event:after:opacity-35"
+              onPointerDown={(pointer) => onPress(pointer, event, true)}
+            />
+          </>
+        )}
+      </div>
+    );
+  });
+}
+
+/**
+ * Where an Event's title is typed. Enter or leaving keeps it; Escape, or
+ * leaving it blank, keeps the old title (and drops a new Event).
+ */
+function TitleInput({
+  title,
+  onDone,
+  onCancel,
+}: {
+  title: string;
+  onDone: (title: string) => void;
+  onCancel: () => void;
+}) {
+  const finished = useRef(false);
+  const finish = (done: () => void) => {
+    if (!finished.current) {
+      finished.current = true;
+      done();
+    }
+  };
+  return (
+    // The placeholder is nexo's voice (serif italic) but in foreground, not
+    // muted-foreground, which falls below 4.5:1 on the Event wash.
+    <input
+      autoFocus
+      defaultValue={title}
+      aria-label="Event title"
+      placeholder="Name this Event"
+      className="w-full bg-transparent p-0 text-[12.5px] outline-none placeholder:font-serif placeholder:text-foreground placeholder:italic"
+      onFocus={(focus) => focus.currentTarget.select()}
+      onPointerDown={(pointer) => pointer.stopPropagation()}
+      onKeyDown={(key) => {
+        if (key.key === "Enter") {
+          finish(() => onDone(key.currentTarget.value));
+        } else if (key.key === "Escape") {
+          finish(onCancel);
+        }
+      }}
+      onBlur={(blur) => {
+        const value = blur.currentTarget.value;
+        finish(() => onDone(value));
+      }}
+    />
+  );
+}

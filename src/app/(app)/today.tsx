@@ -9,6 +9,7 @@ import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import type { ChecklistItemRef, TaskSnapshot, TodayTask } from "@/tasks/tasks";
 import { currentLocalDate, useLocalDate } from "./clock";
 import { DetailsText } from "./details-text";
+import { UndoToast } from "./undo-toast";
 import {
   addTask,
   completeTask,
@@ -373,24 +374,11 @@ export function Today() {
         <span>[] : Checklist item</span>
       </footer>
 
-      <div
-        role="status"
-        className="pointer-events-none fixed inset-x-0 bottom-6 flex justify-center px-6"
-      >
-        {undoable !== null && (
-          <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-foreground px-4 py-2 text-sm text-background shadow-lg">
-            <span>Task deleted</span>
-            <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              className="font-medium underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
-              onClick={() => undoDelete(undoable)}
-            >
-              Undo
-            </button>
-          </div>
-        )}
-      </div>
+      <UndoToast
+        label="Task deleted"
+        shown={undoable !== null}
+        onUndo={() => undoable !== null && undoDelete(undoable)}
+      />
     </main>
   );
 }

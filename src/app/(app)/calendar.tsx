@@ -8,8 +8,21 @@ import {
   step,
   type CalendarView,
 } from "@/calendar/days";
+import { nextUp, toMinutes } from "@/calendar/times";
+import type { CalendarEvent, EventTimes } from "@/events/events";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
+import {
+  DAY_HOURS,
+  DayEvents,
+  DRAFT_ID,
+  eventsOfDay,
+  heldId,
+  useEventDrag,
+} from "./calendar-events";
+import { loadEvents } from "./calendar-actions";
 import { useLocalDate, useMinuteOfDay } from "./clock";
+import { UndoToast } from "./undo-toast";
+import { useEvents } from "./use-events";
 
 /** Height of one hour in the grid. */
 const HOUR_PX = 44;
@@ -21,9 +34,9 @@ const format = (day: LocalDate, options: Intl.DateTimeFormatOptions) =>
 
 /**
  * The Calendar as the Focus (GLOSSARY.md): Week or Day view of an hour grid,
- * with a strip on top of each day for what has no time. Events and timed
- * Tasks arrive in later slices of spec #39; this slice draws the days, the
- * hours and the current time.
+ * with a strip on top of each day for what has no time, and nexo's own
+ * Events in the hours (calendar-events.tsx). Timed Tasks arrive in a later
+ * slice of spec #39.
  */
 export function Calendar() {
   const today = useLocalDate();
@@ -33,6 +46,35 @@ export function Calendar() {
   const [anchor, setAnchor] = useState<LocalDate | null>(null);
   const hourScroller = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
+  const days = today === null ? null : shownDays(view, anchor ?? today);
+  const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
+  // A new Event drawn on the grid, waiting for its title before it is saved.
+  const [draft, setDraft] = useState<EventTimes | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const { drag, pressHours, pressEvent } = useEventDrag({
+    onDraw: (times) => {
+      setDraft(times);
+      setRenamingId(DRAFT_ID);
+    },
+    onReschedule: calendarEvents.reschedule,
+  });
+
+  const stopRenaming = () => {
+    setDraft(null);
+    setRenamingId(null);
+  };
+  const saveTitle = (event: CalendarEvent, title: string) => {
+    if (event.id === DRAFT_ID) {
+      calendarEvents.add(title, event);
+    } else if (title.trim() !== event.title) {
+      calendarEvents.rename(event.id, title);
+    }
+    stopRenaming();
+  };
+  const isPast = (event: CalendarEvent) =>
+    today !== null &&
+    now !== null &&
+    (event.day < today || (event.day === today && toMinutes(event.end) <= now));
 
   useEffect(() => {
     if (scrolled.current || now === null || hourScroller.current === null) {
@@ -43,11 +85,10 @@ export function Calendar() {
       (Math.max(OPENING_HOUR * 60, now - 90) / 60) * HOUR_PX;
   }, [now]);
 
-  if (today === null) {
+  if (today === null || days === null) {
     return null;
   }
 
-  const days = shownDays(view, anchor ?? today);
   const title = rangeTitle(days);
   const columns = {
     gridTemplateColumns: `44px repeat(${days.length}, minmax(0, 1fr))`,
@@ -147,7 +188,7 @@ export function Calendar() {
 
           <div
             ref={hourScroller}
-            className="max-h-[calc(100dvh-21rem)] min-h-80 overflow-y-auto"
+            className="max-h-[calc(100dvh-21rem)] min-h-80 overflow-y-auto select-none"
           >
             <div className="grid" style={{ ...columns, height: 24 * HOUR_PX }}>
               <div className="relative" aria-hidden="true">
@@ -166,7 +207,14 @@ export function Calendar() {
               {days.map((day) => (
                 <div
                   key={day}
-                  className="relative border-l border-border"
+                  {...{ [DAY_HOURS]: day }}
+                  className="relative cursor-crosshair border-l border-border"
+                  onPointerDown={(pointer) => {
+                    // Only a press on the empty hours draws; Events handle their own.
+                    if (pointer.target === pointer.currentTarget) {
+                      pressHours(pointer);
+                    }
+                  }}
                   style={{
                     backgroundImage:
                       "linear-gradient(var(--border) 1px, transparent 1px)",
@@ -182,12 +230,48 @@ export function Calendar() {
                       <span className="absolute -top-[4.5px] -left-1 size-[7px] rounded-full bg-link" />
                     </div>
                   )}
+                  <DayEvents
+                    events={eventsOfDay(
+                      day,
+                      calendarEvents.events,
+                      drag,
+                      draft && { title: "", ...draft },
+                    )}
+                    hourPx={HOUR_PX}
+                    heldId={heldId(drag)}
+                    renamingId={renamingId}
+                    isPast={isPast}
+                    onPress={pressEvent}
+                    onRename={(event) => setRenamingId(event.id)}
+                    onStopRenaming={stopRenaming}
+                    onTitle={saveTitle}
+                    onDelete={(event) => calendarEvents.remove(event.id)}
+                  />
                 </div>
               ))}
             </div>
           </div>
         </div>
       </section>
+
+      {calendarEvents.error !== null && (
+        <p role="alert" className="mt-4 font-serif text-sm text-muted-foreground italic">
+          {calendarEvents.error}
+        </p>
+      )}
+
+      <footer className="mt-auto flex flex-wrap justify-center gap-x-[22px] gap-y-1 pt-10 text-xs text-faint">
+        <span>Click or drag across hours: new Event</span>
+        <span>Drag: move · bottom edge: length</span>
+        <span>Double-click or Enter: rename</span>
+        <span>Delete or Backspace: remove</span>
+      </footer>
+
+      <UndoToast
+        label="Event deleted"
+        shown={calendarEvents.undoable !== null}
+        onUndo={() => calendarEvents.undoable !== null && calendarEvents.undo(calendarEvents.undoable)}
+      />
     </main>
   );
 }
@@ -213,17 +297,59 @@ function StepButton({
   );
 }
 
-/** The Calendar as a Panel: what is next today. No Events exist until #41. */
+/**
+ * The Calendar as a Panel: the Event on now or next today ("Next: Gym at
+ * 10:00"), then the rest of today's.
+ */
 export function CalendarSummary() {
   const today = useLocalDate();
-  if (today === null) {
+  const now = useMinuteOfDay();
+  const [shown, setShown] = useState<{ day: LocalDate; events: CalendarEvent[] } | null>(null);
+
+  useEffect(() => {
+    if (today === null) {
+      return;
+    }
+    let current = true;
+    loadEvents(today, today).then(
+      (events) => current && setShown({ day: today, events }),
+      () => current && setShown({ day: today, events: [] }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [today]);
+
+  if (today === null || now === null) {
     return null;
   }
+  const events = shown?.day === today ? shown.events : [];
+  const upNext = nextUp(events, now);
+  // The rest of today's Events that are not over, by start as they loaded.
+  const later = events.filter(
+    (event) => event !== upNext?.event && toMinutes(event.end) > now,
+  );
   return (
     <>
       <p className="font-serif text-sm text-muted-foreground italic">
-        Nothing on your Calendar today
+        {upNext === null
+          ? events.length === 0
+            ? "Nothing on your Calendar today"
+            : "Nothing else on your Calendar today"
+          : upNext.now
+            ? `Now: ${upNext.event.title} until ${upNext.event.end}`
+            : `Next: ${upNext.event.title} at ${upNext.event.start}`}
       </p>
+      {later.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-1 text-sm">
+          {later.slice(0, 4).map((event) => (
+            <li key={event.id} className="flex gap-2 truncate">
+              <span className="text-muted-foreground tabular-nums">{event.start}</span>
+              <span className="truncate">{event.title}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <p className="mt-2 font-serif text-[13px] text-faint italic">
         {format(today, { weekday: "long", day: "numeric", month: "long" })}
       </p>
