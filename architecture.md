@@ -151,6 +151,21 @@ Boundary rules:
 
 ## 7. Frontend and backend module boundaries
 
+**App shell (`implemented`, issue #40):** the signed-in home page is the Focus/Panel shell
+of ADR-0001 (`src/app/(app)/shell.tsx`). One feature is the Focus and each other one is a
+Panel showing a summary; clicking a Panel focuses it, and the Focus remounts, so each
+feature loads its own data whether it is the Focus or a Panel (Today's Panel calls the
+same Server Functions as the Today page). Features so far: Today and the Calendar. While the
+Calendar is the Focus the Panels float from the bottom corner, below its controls, so
+Today's Tasks stay tickable (and, with #42, draggable). Below 1280px a nav
+bar replaces the Panels. The browser clock (`src/app/(app)/clock.ts`) is shared by Today
+and the Calendar. The Calendar's day arithmetic (weeks Monday to Sunday, Week and Day
+views, the heading) is pure functions in `src/calendar/days.ts`, tested; the shell and
+the Calendar view themselves have no automated test and were checked by hand in a
+browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
+while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
+not built.
+
 **Frontend owns:** UI state (views, filters, open items), interaction, and ephemeral
 session state; PGlite persistence in the browser.
 
@@ -347,7 +362,10 @@ The first product slice has started: the signed-in home page is Today, where the
 writes Tasks for the day (issue #35, part of spec #29), edits their titles in place and
 deletes them with undo (issue #32), adds plain-text Details under them (issue #33), and
 ticks Checklist items within those Details (issue #34), and completes and reopens Tasks
-(issue #30); open Tasks from earlier days carry over onto Today (issue #31). Today is
+(issue #30); open Tasks from earlier days carry over onto Today (issue #31). The home page is
+now the Focus/Panel shell (ADR-0001, issue #40): Today is the starting Focus with the
+Calendar as a Panel, and the Calendar's Week and Day views show the hours with no Events
+yet (spec #39). Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -461,6 +479,10 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-11-27 - The Focus/Panel shell (issue #40): the home page swaps Today and the
+  Calendar between Focus and Panel; the Calendar Focus has Week and Day views with an hour
+  grid and the current time. Below 1280px a nav bar replaces the Panels, a deviation
+  from ADR-0001's "tablet width", recorded in the ADR. Updates sections 7 and 12.
 - 2026-11-27 - Calendar moved into v1, next after Tasks: nexo's own Events and timed
   Tasks first, built together with the Focus/Panel shell (ADR-0001), then Subscriptions
   (ICS links), read-only Google Calendar accounts, and Google writes; AI time-blocking

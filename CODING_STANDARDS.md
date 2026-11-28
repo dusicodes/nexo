@@ -26,7 +26,9 @@ sign-in, a browser) is named as unverified rather than closed.
 ## Design language
 
 Every surface of nexo looks the same way, the way Today does (issue #36). The
-reference mockups are `docs/design/ink-dark.html` and `docs/design/ink-light.html`.
+reference mockups are `docs/design/ink-dark.html` and `docs/design/ink-light.html`
+for a page, and `docs/design/floating-panels.html` for the Focus/Panel shell and
+each feature's Focus view and Panel (ADR-0001).
 New UI follows these rules, and review treats a departure from them as a defect.
 
 - **Warm paper, not UI grey. One layout, two palettes.** Dark is Ink (warm near-black
@@ -41,7 +43,10 @@ New UI follows these rules, and review treats a departure from them as a defect.
   `src/test/palette-contrast.test.ts` holds every text colour used under `src/` to 4.5:1
   in both themes; `mark` and `mark-faint` are for ink marks, never text.
 - **Lots of space, almost no chrome.** A single centred column about 640px wide with a
-  generous top margin. No cards, borders or boxes around the user's things.
+  generous top margin. No cards, borders or boxes around the user's things. Two
+  exceptions, both from ADR-0001: a Focus whose content is wide (the Calendar's week)
+  may take the window's width, and a Panel is a borderless glass sheet (the `sheet`
+  and `panel-shadow` tokens), the one surface that sets the user's things apart.
 - **Two voices.** The user's own words (Task titles, Details, Checklist items) are set
   in the sans (`font-sans`, Inter Tight). Anything nexo itself says (the weekday line,
   the "from Tuesday" hint, placeholders, and later the assistant's words) is set in the
