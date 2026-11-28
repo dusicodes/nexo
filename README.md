@@ -196,7 +196,8 @@ the auth configuration, and the AI/MCP seams. The first product screen is in
 progress: after signing in, the home page is **Today**, where you write, edit and
 delete the day's Tasks, add Details under them with Checklist items you can tick, and
 tick Tasks done. Open Tasks from earlier days carry over onto Today (see `GLOSSARY.md`
-for the terms).
+for the terms). Today opens as the Focus with the Calendar as a Panel beside it; click
+the Panel to open the Calendar's Week and Day views (Events arrive with #41).
 
 ### Requirements
 

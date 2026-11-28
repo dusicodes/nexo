@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { Trash2 } from "lucide-react";
 import { isCarriedOver, isOnToday, plannedDayHint } from "@/tasks/carry-over";
 import { normaliseDetails, readDetails, tickChecklistItem } from "@/tasks/details";
-import { startOfLocalDate, toLocalDate, type LocalDate } from "@/tasks/local-date";
+import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import type { ChecklistItemRef, TaskSnapshot, TodayTask } from "@/tasks/tasks";
+import { currentLocalDate, useLocalDate } from "./clock";
 import { DetailsText } from "./details-text";
 import {
   addTask,
@@ -26,25 +27,6 @@ import {
  * the page renders only once mounted and moves to the next day by itself at
  * local midnight.
  */
-
-// Rechecks the local day every half minute, and whenever the tab comes back
-// into view (background tabs throttle timers), so the page follows midnight.
-function subscribeToClock(onChange: () => void) {
-  const timer = window.setInterval(onChange, 30_000);
-  document.addEventListener("visibilitychange", onChange);
-  window.addEventListener("focus", onChange);
-  return () => {
-    window.clearInterval(timer);
-    document.removeEventListener("visibilitychange", onChange);
-    window.removeEventListener("focus", onChange);
-  };
-}
-
-const currentLocalDate = () => toLocalDate(new Date());
-
-function useLocalDate(): LocalDate | null {
-  return useSyncExternalStore(subscribeToClock, currentLocalDate, () => null);
-}
 
 function formatDay(localDate: LocalDate, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat(undefined, options).format(startOfLocalDate(localDate));
