@@ -46,7 +46,7 @@ export function step(
 }
 
 /**
- * The Calendar's heading for the shown days: "23–29 November" for a week,
+ * The Calendar's heading for the shown days: "23–29 November" (spacing varies by ICU) for a week,
  * "Thursday 26 November" for a day, with years only when a week spans two.
  * `locale` defaults to the runtime's own.
  */

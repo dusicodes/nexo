@@ -52,12 +52,13 @@ describe("step", () => {
 });
 
 describe("rangeTitle", () => {
-  // Intl puts thin spaces around the range dash; compare with plain ones.
+  // Intl's spacing around the range dash varies by ICU version (thin, plain,
+  // or none within one month); compare with one plain space each side.
   const title = (days: string[]) =>
-    rangeTitle(days, "en-GB").replace(/\s/g, " ");
+    rangeTitle(days, "en-GB").replace(/\s/g, " ").replace(/ ?– ?/, " – ");
 
   it("names a week within one month", () => {
-    expect(title(shownDays("week", "2026-11-26"))).toBe("23–29 November");
+    expect(title(shownDays("week", "2026-11-26"))).toBe("23 – 29 November");
   });
 
   it("names a week across two months", () => {
