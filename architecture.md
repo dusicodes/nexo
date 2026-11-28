@@ -389,9 +389,10 @@ out-of-scope sections, and change only with the PRD):
   with issue #35; further repositories, the registry, and confirmation UI remain.
 - **Phase 1, v1:** in order: todo list (Today); calendar, starting with the Focus/Panel
   shell and nexo's own Events and timed Tasks, then Subscriptions, then read-only Google
-  Calendar accounts, then Google writes; read-first GitHub dashboard; reading list; the
-  daily planning loop with AI time-blocking. Calendar moved here from Phase 2 on
-  2026-11-27 (spec issue below).
+  Calendar accounts, then Google writes, plus Suggested times (AI time-blocking, issue
+  #46) as its own Calendar slice once Tasks have Planned times; read-first GitHub
+  dashboard; reading list; the daily planning loop. Calendar moved here from Phase 2 on
+  2026-11-27 (spec #39).
 - **Phase 2 (deferred):** Notion calendar integration and email inbox aggregation.
 - **Phase 3 (deferred):** feeds/digest, read-only finance widgets, multi-device sync, and
   local models if the desktop path warrants them.
@@ -479,6 +480,8 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-11-28 - Suggested times (AI time-blocking) became its own Calendar slice, issue
+  #46, instead of waiting for the planning loop. Updates section 12.
 - 2026-11-27 - The Focus/Panel shell (issue #40): the home page swaps Today and the
   Calendar between Focus and Panel; the Calendar Focus has Week and Day views with an hour
   grid and the current time. Below 1280px a nav bar replaces the Panels, a deviation
