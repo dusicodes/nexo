@@ -199,7 +199,9 @@ tick Tasks done. Open Tasks from earlier days carry over onto Today (see `GLOSSA
 for the terms). Today opens as the Focus with the Calendar as a Panel beside it; click
 the Panel to open the Calendar's Week and Day views, where you draw your own Events
 across the hours, drag them to move or resize them, rename them and delete them with
-undo; the Calendar Panel names the next one today.
+undo; the Calendar Panel names the next one today. A Task can have a Planned time, set
+on Today; on the Calendar timed Tasks sit in the hours and the rest in each day's top
+strip, and you drag them between the two, across days, or by their bottom edge.
 
 ### Requirements
 

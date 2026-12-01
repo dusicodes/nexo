@@ -3,9 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { Trash2 } from "lucide-react";
-import { isCarriedOver, isOnToday, plannedDayHint } from "@/tasks/carry-over";
+import {
+  isCarriedOver,
+  isOnToday,
+  planFromToday,
+  plannedDayHint,
+  timeOnToday,
+} from "@/tasks/carry-over";
 import { normaliseDetails, readDetails, tickChecklistItem } from "@/tasks/details";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
+import { readPlannedTime, writePlannedTime, type PlannedTime } from "@/tasks/planned-time";
 import type { ChecklistItemRef, TaskSnapshot, TodayTask } from "@/tasks/tasks";
 import { currentLocalDate, useLocalDate } from "./clock";
 import { DetailsText } from "./details-text";
@@ -15,6 +22,7 @@ import {
   completeTask,
   deleteTask,
   loadToday,
+  planTask,
   renameTask,
   reopenTask,
   restoreTask,
@@ -45,6 +53,9 @@ const UNDO_MS = 5_000;
 /** How long typing in a title or Details pauses before it is saved. */
 const AUTOSAVE_MS = 500;
 
+/** What the page says when a typed time cannot be read. */
+const TIME_HINT = "Write a time like 14:00–15:00, or leave it blank for no time.";
+
 /** A delete that can still be undone; the snapshot arrives once the server has deleted it. */
 type Undoable = { snapshot: Promise<TaskSnapshot> };
 
@@ -53,11 +64,14 @@ export function Today() {
   const [shown, setShown] = useState<ShownDay | null>(null);
   const [reloads, setReloads] = useState(0);
   const [draft, setDraft] = useState("");
+  // The new line's Planned time, as typed in its time control.
+  const [draftTime, setDraftTime] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [undoable, setUndoable] = useState<Undoable | null>(null);
   // A Task just added with Shift+Enter, whose Details open once it is saved.
   const [openDetailsOf, setOpenDetailsOf] = useState<string | null>(null);
   const newLine = useRef<HTMLInputElement>(null);
+  const newLineTime = useRef<HTMLInputElement>(null);
   // Saves for one Task run one after another, so a delete always sees the
   // title typed just before it, and its snapshot is what the user last saw.
   const queues = useRef(new Map<string, Promise<unknown>>());
@@ -107,11 +121,17 @@ export function Today() {
     if (title.trim() === "") {
       return;
     }
+    const time = readPlannedTime(draftTime);
+    if (time === "invalid") {
+      setError(TIME_HINT);
+      return;
+    }
     // Read the clock now, not the last tick, so a Task written just after
     // midnight belongs to the new day.
     const day = currentLocalDate();
     const placeholderId = `saving-${crypto.randomUUID()}`;
     setDraft("");
+    setDraftTime("");
     setError(null);
     updateShownTasks(day, (tasks) => [
       ...tasks,
@@ -120,12 +140,13 @@ export function Today() {
         title: title.trim(),
         details: "",
         plannedDay: day,
+        plannedTime: time,
         completedDay: null,
         seq: Infinity,
         saving: true,
       },
     ]);
-    addTask(title, day).then(
+    addTask(title, day, time).then(
       (task) => {
         if (shown?.day !== day) {
           // The page was still showing another day; load the new one so the
@@ -149,6 +170,7 @@ export function Today() {
       () => {
         updateShownTasks(day, (tasks) => tasks.filter((shownTask) => shownTask.id !== placeholderId));
         setDraft((current) => (current === "" ? title : current));
+        setDraftTime((current) => (current === "" ? draftTime : current));
         setError("Couldn't save that Task. Try again.");
       },
     );
@@ -214,6 +236,23 @@ export function Today() {
       completedDay === null ? reopenTask(task.id) : completeTask(task.id, completedDay),
     ).catch(() => {
       setError(`Couldn't ${done ? "complete" : "reopen"} that Task. Try again.`);
+      reloadAfterFailure();
+    });
+  };
+
+  // Gives a Task a Planned time, or clears it, on the page at once, then on
+  // the server. A time set on Today is a time today (planFromToday).
+  const setTime = (task: ShownTask, time: PlannedTime | null) => {
+    if (shown === null) {
+      return;
+    }
+    const plan = planFromToday(task, shown.day, time);
+    setError(null);
+    updateTasks((tasks) =>
+      tasks.map((shownTask) => (shownTask.id === task.id ? { ...shownTask, ...plan } : shownTask)),
+    );
+    enqueue(task.id, () => planTask(task.id, plan)).catch(() => {
+      setError("Couldn't save that time. Try again.");
       reloadAfterFailure();
     });
   };
@@ -323,6 +362,10 @@ export function Today() {
                   ? plannedDayHint(task.plannedDay, shown.day)
                   : null
               }
+              // A Carried-over Task's time was on an earlier day, so none shows.
+              time={shown === null ? null : timeOnToday(task, shown.day)}
+              onTimeChange={(time) => setTime(task, time)}
+              onTimeUnreadable={() => setError(TIME_HINT)}
               openDetails={openDetailsOf === task.id}
               onDetailsOpened={() => setOpenDetailsOf(null)}
               onTitleChange={(title) => saveTitle(task.id, title)}
@@ -353,9 +396,33 @@ export function Today() {
                 }
               }}
               // Autosave: text left on the new line is saved when it loses
-              // focus (after a failed save this retries it); a blank line is
-              // never saved.
-              onBlur={() => save(draft)}
+              // focus (after a failed save this retries it), unless focus
+              // moves to its time; a blank line is never saved.
+              onBlur={(event) => {
+                if (event.relatedTarget !== newLineTime.current) {
+                  save(draft);
+                }
+              }}
+            />
+            <input
+              ref={newLineTime}
+              value={draftTime}
+              aria-label="Planned time for the new Task"
+              placeholder="add a time"
+              className="mt-0.5 w-28 shrink-0 rounded-lg bg-muted px-2.5 py-0.5 text-[15px] tabular-nums outline-none placeholder:font-serif placeholder:text-faint placeholder:italic focus-visible:ring-2 focus-visible:ring-ring"
+              onChange={(event) => setDraftTime(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  save(draft);
+                  newLine.current?.focus();
+                }
+              }}
+              onBlur={(event) => {
+                if (event.relatedTarget !== newLine.current) {
+                  save(draft);
+                }
+              }}
             />
           </li>
         </ul>
@@ -506,6 +573,9 @@ function fitHeight(textarea: HTMLTextAreaElement) {
 function TaskLine({
   task,
   carriedOverHint,
+  time,
+  onTimeChange,
+  onTimeUnreadable,
   openDetails,
   onDetailsOpened,
   onTitleChange,
@@ -518,6 +588,12 @@ function TaskLine({
   task: ShownTask;
   /** For a Carried-over Task, the hint of its Planned day ("from Tuesday"); else null. */
   carriedOverHint: string | null;
+  /** The Planned time Today shows for the Task, if any. */
+  time: PlannedTime | null;
+  /** The owner set a new time, or cleared it (null). */
+  onTimeChange: (time: PlannedTime | null) => void;
+  /** The owner typed a time that cannot be read. */
+  onTimeUnreadable: () => void;
   /** Opens the Details editor when the line first appears. */
   openDetails: boolean;
   onDetailsOpened: () => void;
@@ -611,65 +687,76 @@ function TaskLine({
           show ticked. Their saved ticks are kept, so reopening it shows them as
           they were. */}
       <div className={cn("min-w-0 flex-1", done && "text-faint")}>
-        {titleEdit === null ? (
-          <button
-            ref={titleButton}
-            type="button"
-            disabled={task.saving}
-            aria-label={`Edit Task: ${task.title}`}
-            className="block w-full cursor-text text-left text-lg leading-[1.45] break-words outline-none sm:text-[19px]"
-            onClick={startTitleEditing}
-          >
-            <span className={cn(done && "ink-strike")}>{task.title}</span>
-            {carriedOverHint !== null && (
-              <span className="ml-3 font-serif text-[15px] whitespace-nowrap text-muted-foreground italic">
-                {carriedOverHint}
-              </span>
-            )}
-          </button>
-        ) : (
-          <input
-            value={titleEdit.value}
-            aria-label="Task title"
-            autoFocus
-            className="block w-full bg-transparent text-lg leading-[1.45] outline-none sm:text-[19px]"
-            onFocus={(event) => {
-              const end = event.target.value.length;
-              event.target.setSelectionRange(end, end);
-            }}
-            onChange={(event) => {
-              const value = event.target.value;
-              setTitleEdit({ ...titleEdit, value });
-              if (value.trim() === "") {
-                titleSave.cancel();
-              } else {
-                titleSave.schedule(value.trim());
-              }
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) {
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                endTitleEditing(titleEdit.original, { refocus: true });
-              } else if (event.key === "Enter" && event.shiftKey) {
-                event.preventDefault();
-                endTitleEditing(titleEdit.value, { refocus: false });
-                startDetailsEditing({ newLine: true });
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-                endTitleEditing(titleEdit.value, { refocus: true });
-              } else if (event.key === "Backspace" && titleEdit.value === "") {
-                event.preventDefault();
-                titleSave.cancel();
-                titleEditEnded.current = true;
-                onEmptied();
-              }
-            }}
-            onBlur={() => endTitleEditing(titleEdit.value, { refocus: false })}
-          />
-        )}
+        <div className="flex items-start gap-3">
+          {titleEdit === null ? (
+            <button
+              ref={titleButton}
+              type="button"
+              disabled={task.saving}
+              aria-label={`Edit Task: ${task.title}`}
+              className="block min-w-0 flex-1 cursor-text text-left text-lg leading-[1.45] break-words outline-none sm:text-[19px]"
+              onClick={startTitleEditing}
+            >
+              <span className={cn(done && "ink-strike")}>{task.title}</span>
+              {carriedOverHint !== null && (
+                <span className="ml-3 font-serif text-[15px] whitespace-nowrap text-muted-foreground italic">
+                  {carriedOverHint}
+                </span>
+              )}
+            </button>
+          ) : (
+            <input
+              value={titleEdit.value}
+              aria-label="Task title"
+              autoFocus
+              className="block min-w-0 flex-1 bg-transparent text-lg leading-[1.45] outline-none sm:text-[19px]"
+              onFocus={(event) => {
+                const end = event.target.value.length;
+                event.target.setSelectionRange(end, end);
+              }}
+              onChange={(event) => {
+                const value = event.target.value;
+                setTitleEdit({ ...titleEdit, value });
+                if (value.trim() === "") {
+                  titleSave.cancel();
+                } else {
+                  titleSave.schedule(value.trim());
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) {
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  endTitleEditing(titleEdit.original, { refocus: true });
+                } else if (event.key === "Enter" && event.shiftKey) {
+                  event.preventDefault();
+                  endTitleEditing(titleEdit.value, { refocus: false });
+                  startDetailsEditing({ newLine: true });
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  endTitleEditing(titleEdit.value, { refocus: true });
+                } else if (event.key === "Backspace" && titleEdit.value === "") {
+                  event.preventDefault();
+                  titleSave.cancel();
+                  titleEditEnded.current = true;
+                  onEmptied();
+                }
+              }}
+              onBlur={() => endTitleEditing(titleEdit.value, { refocus: false })}
+            />
+          )}
+          {!task.saving && (
+            <TimeControl
+              time={time}
+              title={task.title}
+              done={done}
+              onChange={onTimeChange}
+              onUnreadable={onTimeUnreadable}
+            />
+          )}
+        </div>
         {detailsEdit !== null ? (
           <textarea
             value={detailsEdit.value}
@@ -782,6 +869,97 @@ function TaskLine({
         </button>
       )}
     </li>
+  );
+}
+
+/**
+ * A Task's Planned time on Today: its start and end, or, on hover or focus,
+ * "add a time". Clicking it opens a box to type a time in; Enter or leaving
+ * keeps it, blank clears it, and Esc keeps the old one. A time that cannot be
+ * read is not saved.
+ */
+function TimeControl({
+  time,
+  title,
+  done,
+  onChange,
+  onUnreadable,
+}: {
+  time: PlannedTime | null;
+  title: string;
+  done: boolean;
+  onChange: (time: PlannedTime | null) => void;
+  onUnreadable: () => void;
+}) {
+  const shown = time === null ? "" : writePlannedTime(time);
+  const [typed, setTyped] = useState<string | null>(null);
+  const ended = useRef(false);
+  const button = useRef<HTMLButtonElement>(null);
+
+  const end = (value: string | null, { refocus }: { refocus: boolean }) => {
+    if (ended.current) {
+      return;
+    }
+    ended.current = true;
+    setTyped(null);
+    if (value !== null) {
+      const read = readPlannedTime(value);
+      if (read === "invalid") {
+        onUnreadable();
+      } else if ((read === null ? "" : writePlannedTime(read)) !== shown) {
+        onChange(read);
+      }
+    }
+    if (refocus) {
+      requestAnimationFrame(() => button.current?.focus());
+    }
+  };
+
+  if (typed !== null) {
+    return (
+      <input
+        autoFocus
+        value={typed}
+        aria-label={`Planned time for ${title}`}
+        placeholder="14:00–15:00"
+        className="mt-1 w-28 shrink-0 rounded-lg bg-muted px-2.5 py-0.5 text-[15px] text-foreground tabular-nums outline-none placeholder:font-serif placeholder:text-faint placeholder:italic focus-visible:ring-2 focus-visible:ring-ring"
+        onFocus={(event) => event.target.select()}
+        onChange={(event) => setTyped(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) {
+            return;
+          }
+          if (event.key === "Enter") {
+            event.preventDefault();
+            end(typed, { refocus: true });
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            end(null, { refocus: true });
+          }
+        }}
+        onBlur={() => end(typed, { refocus: false })}
+      />
+    );
+  }
+  return (
+    <button
+      ref={button}
+      type="button"
+      aria-label={time === null ? `Add a time to ${title}` : `Change the time of ${title}: ${shown}`}
+      className={cn(
+        "mt-1.5 shrink-0 rounded font-serif text-[15px] whitespace-nowrap italic tabular-nums transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        done ? "text-faint" : "text-muted-foreground",
+        // "add a time" only shows where the owner is looking, like the delete icon.
+        time === null &&
+          "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden",
+      )}
+      onClick={() => {
+        ended.current = false;
+        setTyped(shown);
+      }}
+    >
+      {time === null ? "add a time" : shown}
+    </button>
   );
 }
 

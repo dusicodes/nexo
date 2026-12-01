@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOnToday, plannedDayHint } from "./carry-over";
+import { isOnToday, plannedDayHint, planFromToday, timeOnToday } from "./carry-over";
 
 // 2026-11-26 is a Thursday.
 describe("plannedDayHint", () => {
@@ -37,5 +37,54 @@ describe("isOnToday", () => {
 
     expect(isOnToday(done, "2026-11-25")).toBe(true);
     expect(isOnToday(done, "2026-11-26")).toBe(false);
+  });
+});
+
+describe("Planned time on Today", () => {
+  const report = {
+    plannedDay: "2026-12-01",
+    plannedTime: { start: "14:00", end: "15:00" },
+    completedDay: null,
+  };
+
+  it("shows a Task's Planned time on its own day", () => {
+    expect(timeOnToday(report, "2026-12-01")).toEqual({ start: "14:00", end: "15:00" });
+  });
+
+  it("shows no stale time once the Task has carried over", () => {
+    expect(timeOnToday(report, "2026-12-02")).toBeNull();
+  });
+
+  it("keeps the time of a Task done today, even one planned for an earlier day", () => {
+    expect(timeOnToday({ ...report, completedDay: "2026-12-02" }, "2026-12-02")).toEqual({
+      start: "14:00",
+      end: "15:00",
+    });
+  });
+
+  it("keeps the Planned day when a time is set or cleared on its own day", () => {
+    expect(planFromToday(report, "2026-12-01", { start: "09:00", end: "09:30" })).toEqual({
+      plannedDay: "2026-12-01",
+      plannedTime: { start: "09:00", end: "09:30" },
+    });
+    expect(planFromToday(report, "2026-12-01", null)).toEqual({
+      plannedDay: "2026-12-01",
+      plannedTime: null,
+    });
+  });
+
+  it("moves a Carried-over Task to today when it is given a time there", () => {
+    expect(planFromToday(report, "2026-12-03", { start: "09:00", end: "09:30" })).toEqual({
+      plannedDay: "2026-12-03",
+      plannedTime: { start: "09:00", end: "09:30" },
+    });
+  });
+
+  it("leaves the old slot on its Planned day when a Carried-over Task's time is cleared", () => {
+    // Today shows no time for it, so clearing changes nothing it can see.
+    expect(planFromToday(report, "2026-12-03", null)).toEqual({
+      plannedDay: "2026-12-01",
+      plannedTime: { start: "14:00", end: "15:00" },
+    });
   });
 });

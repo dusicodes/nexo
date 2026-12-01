@@ -8,21 +8,25 @@ import {
   step,
   type CalendarView,
 } from "@/calendar/days";
-import { nextUp, toMinutes } from "@/calendar/times";
+import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
   DAY_HOURS,
+  DAY_STRIP,
   DayEvents,
   DRAFT_ID,
   eventsOfDay,
   heldId,
+  heldTaskPlan,
   useEventDrag,
 } from "./calendar-events";
 import { loadEvents } from "./calendar-actions";
+import { DayTasks, leavingStrip, StripTasks, tasksOfDay } from "./calendar-tasks";
 import { useLocalDate, useMinuteOfDay } from "./clock";
 import { UndoToast } from "./undo-toast";
 import { useEvents } from "./use-events";
+import { useCalendarTasks } from "./use-tasks";
 
 /** Height of one hour in the grid. */
 const HOUR_PX = 44;
@@ -35,8 +39,8 @@ const format = (day: LocalDate, options: Intl.DateTimeFormatOptions) =>
 /**
  * The Calendar as the Focus (GLOSSARY.md): Week or Day view of an hour grid,
  * with a strip on top of each day for what has no time, and nexo's own
- * Events in the hours (calendar-events.tsx). Timed Tasks arrive in a later
- * slice of spec #39.
+ * Events (calendar-events.tsx) and Tasks (calendar-tasks.tsx) in the hours:
+ * a Task with a Planned time in them, one without in the strip.
  */
 export function Calendar() {
   const today = useLocalDate();
@@ -48,10 +52,11 @@ export function Calendar() {
   const scrolled = useRef(false);
   const days = today === null ? null : shownDays(view, anchor ?? today);
   const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
+  const calendarTasks = useCalendarTasks(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  const { drag, pressHours, pressEvent } = useEventDrag({
+  const { drag, pressHours, pressEvent, pressTask } = useEventDrag({
     onDraw: (times) => {
       setDraft({ title: "", ...times });
       setRenamingId(DRAFT_ID);
@@ -61,6 +66,7 @@ export function Calendar() {
       id === DRAFT_ID
         ? setDraft((current) => current && { ...current, ...times })
         : calendarEvents.reschedule(id, times),
+    onPlanTask: calendarTasks.plan,
   });
 
   const stopRenaming = () => {
@@ -75,10 +81,18 @@ export function Calendar() {
     }
     stopRenaming();
   };
-  const isPast = (event: CalendarEvent) =>
+  const isPast = ({ day, end }: { day: LocalDate; end: string }) =>
     today !== null &&
     now !== null &&
-    (event.day < today || (event.day === today && toMinutes(event.end) <= now));
+    (day < today || (day === today && toMinutes(end) <= now));
+  const held = heldTaskPlan(drag);
+  const taskProps = {
+    heldId: heldId(drag),
+    onPress: pressTask,
+    // Ticked on the Calendar, a Task is done today, as on Today.
+    onDone: (task: { id: string }, done: boolean) =>
+      today !== null && calendarTasks.setDone(task.id, done, today),
+  };
 
   useEffect(() => {
     if (scrolled.current || now === null || hourScroller.current === null) {
@@ -182,11 +196,22 @@ export function Calendar() {
               no time
             </div>
             {days.map((day) => (
-              // Untimed Tasks and all-day Events will sit here (#42, #43).
+              // Tasks without a time sit here; all-day Events will too (#43).
               <div
                 key={day}
-                className="min-h-[30px] border-b border-l border-border"
-              />
+                {...{ [DAY_STRIP]: day }}
+                className={cn(
+                  "flex min-h-[30px] min-w-0 gap-1 border-b border-l border-border px-1 py-1.5",
+                  view === "week" ? "flex-col" : "flex-row flex-wrap",
+                  held?.plan.plannedDay === day && held.plan.plannedTime === null && "bg-muted",
+                )}
+              >
+                <StripTasks
+                  tasks={tasksOfDay(day, calendarTasks.tasks, held).strip}
+                  leaving={leavingStrip(day, calendarTasks.tasks, held)}
+                  {...taskProps}
+                />
+              </div>
             ))}
           </div>
 
@@ -208,68 +233,81 @@ export function Calendar() {
                   ),
                 )}
               </div>
-              {days.map((day) => (
-                <div
-                  key={day}
-                  {...{ [DAY_HOURS]: day }}
-                  className="relative cursor-crosshair border-l border-border"
-                  onPointerDown={(pointer) => {
-                    // Only a press on the empty hours draws; Events handle their own.
-                    if (pointer.target === pointer.currentTarget) {
-                      pressHours(pointer);
-                    }
-                  }}
-                  style={{
-                    backgroundImage:
-                      "linear-gradient(var(--border) 1px, transparent 1px)",
-                    backgroundSize: `100% ${HOUR_PX}px`,
-                  }}
-                >
-                  {day === today && now !== null && (
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 z-10 border-t-[1.5px] border-link"
-                      style={{ top: (now / 60) * HOUR_PX }}
-                    >
-                      <span className="absolute -top-[4.5px] -left-1 size-[7px] rounded-full bg-link" />
-                    </div>
-                  )}
-                  <DayEvents
-                    events={eventsOfDay(
-                      day,
-                      calendarEvents.events,
-                      drag,
-                      draft,
+              {days.map((day) => {
+                const dayEvents = eventsOfDay(day, calendarEvents.events, drag, draft);
+                const timedTasks = tasksOfDay(day, calendarTasks.tasks, held).hours;
+                // Events and timed Tasks share the day's width where they overlap.
+                const placed = sideBySide([
+                  ...dayEvents,
+                  ...timedTasks.map((task) => ({ id: task.id, ...task.plannedTime })),
+                ]);
+                return (
+                  <div
+                    key={day}
+                    {...{ [DAY_HOURS]: day }}
+                    className="relative cursor-crosshair border-l border-border"
+                    onPointerDown={(pointer) => {
+                      // Only a press on the empty hours draws; Events handle their own.
+                      if (pointer.target === pointer.currentTarget) {
+                        pressHours(pointer);
+                      }
+                    }}
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(var(--border) 1px, transparent 1px)",
+                      backgroundSize: `100% ${HOUR_PX}px`,
+                    }}
+                  >
+                    {day === today && now !== null && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 z-10 border-t-[1.5px] border-link"
+                        style={{ top: (now / 60) * HOUR_PX }}
+                      >
+                        <span className="absolute -top-[4.5px] -left-1 size-[7px] rounded-full bg-link" />
+                      </div>
                     )}
-                    hourPx={HOUR_PX}
-                    heldId={heldId(drag)}
-                    renamingId={renamingId}
-                    isPast={isPast}
-                    onPress={pressEvent}
-                    onRename={(event) => setRenamingId(event.id)}
-                    onStopRenaming={stopRenaming}
-                    onTitle={saveTitle}
-                    onDraftTyped={(title) =>
-                      setDraft((current) => current && { ...current, title })
-                    }
-                    onDelete={(event) => calendarEvents.remove(event.id)}
-                  />
-                </div>
-              ))}
+                    <DayEvents
+                      events={dayEvents}
+                      placed={placed}
+                      hourPx={HOUR_PX}
+                      heldId={heldId(drag)}
+                      renamingId={renamingId}
+                      isPast={isPast}
+                      onPress={pressEvent}
+                      onRename={(event) => setRenamingId(event.id)}
+                      onStopRenaming={stopRenaming}
+                      onTitle={saveTitle}
+                      onDraftTyped={(title) =>
+                        setDraft((current) => current && { ...current, title })
+                      }
+                      onDelete={(event) => calendarEvents.remove(event.id)}
+                    />
+                    <DayTasks
+                      tasks={timedTasks}
+                      placed={placed}
+                      hourPx={HOUR_PX}
+                      isPast={(task) => isPast({ day: task.plannedDay, end: task.plannedTime.end })}
+                      {...taskProps}
+                    />
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
       </section>
 
-      {calendarEvents.error !== null && (
+      {(calendarEvents.error ?? calendarTasks.error) !== null && (
         <p role="alert" className="mt-4 font-serif text-sm text-muted-foreground italic">
-          {calendarEvents.error}
+          {calendarEvents.error ?? calendarTasks.error}
         </p>
       )}
 
       <footer className="mt-auto flex flex-wrap justify-center gap-x-[22px] gap-y-1 pt-10 text-xs text-faint">
         <span>Click or drag across hours: new Event</span>
         <span>Drag: move · bottom edge: length</span>
+        <span>Drag a Task into the hours: give it a time</span>
         <span>Double-click or Enter: rename</span>
         <span>Delete or Backspace: remove</span>
       </footer>
