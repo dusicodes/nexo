@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { CALENDAR_COLOURS, NEXO_COLOUR, nextColour, type CalendarColour } from "@/calendar/colours";
 import { toMinutes, type Placement, type WallClockTime } from "@/calendar/times";
@@ -141,12 +141,33 @@ export function OutsideDayEvents({
 }
 
 /**
- * The Calendar list: a chip per Calendar, nexo's own first, that switches it
- * on or off, a quiet note for any Subscription whose link could not be
- * fetched, and the Subscriptions editor behind its own button.
+ * The Calendar list: a chip per Calendar, nexo's own first, whose name
+ * switches it on or off and whose dot opens its colour swatches, a quiet note
+ * for any Subscription whose link could not be fetched, and the Subscriptions
+ * editor behind its own button.
  */
 export function CalendarList({ calendars }: { calendars: Calendars }) {
   const [editing, setEditing] = useState(false);
+  /** The Calendar whose swatches are open. */
+  const [picking, setPicking] = useState<string | null>(null);
+  const pickerChip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (picking === null) {
+      return;
+    }
+    // A press anywhere else, or Escape, closes the swatches.
+    const close = (event: PointerEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !pickerChip.current?.contains(event.target as Node)) {
+        setPicking(null);
+      }
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [picking]);
   if (calendars.calendars === null) {
     return <div className="mt-5 min-h-[27px]" />;
   }
@@ -158,27 +179,54 @@ export function CalendarList({ calendars }: { calendars: Calendars }) {
     <div className="mt-5">
       <div role="group" aria-label="Calendars" className="flex flex-wrap items-center gap-2">
         {calendars.calendars.map((calendar) => (
-          <button
+          <div
             key={calendar.id}
-            type="button"
-            aria-pressed={calendar.shown}
+            ref={picking === calendar.id ? pickerChip : undefined}
             data-calendar-colour={calendar.colour}
-            className={cn(
-              "inline-flex items-center gap-[7px] rounded-full py-1 pr-2 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              calendar.shown ? "text-foreground" : "text-faint",
-            )}
-            onClick={() => calendars.setShown(calendar.id, !calendar.shown)}
+            className="relative inline-flex items-center"
           >
-            <span
-              aria-hidden="true"
+            <button
+              type="button"
+              aria-label={`Colour of ${calendar.name}`}
+              aria-expanded={picking === calendar.id}
+              title="Change colour"
+              className="group/dot -mr-1 rounded-full p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setPicking((open) => (open === calendar.id ? null : calendar.id))}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "block size-2 rounded-full border-[1.5px] border-(--calendar) transition-transform group-hover/dot:scale-150",
+                  (calendar.shown || picking === calendar.id) && "bg-(--calendar)",
+                  picking === calendar.id && "scale-150",
+                )}
+              />
+            </button>
+            <button
+              type="button"
+              aria-pressed={calendar.shown}
               className={cn(
-                "size-2 rounded-full border-[1.5px] border-(--calendar)",
-                calendar.shown && "bg-(--calendar)",
+                "inline-flex items-center gap-[7px] rounded-full py-1 pr-2 pl-1 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                calendar.shown ? "text-foreground" : "text-faint",
               )}
-            />
-            {calendar.name}
-            <span className="font-serif text-xs text-faint italic">{SOURCE[calendar.kind]}</span>
-          </button>
+              onClick={() => calendars.setShown(calendar.id, !calendar.shown)}
+            >
+              {calendar.name}
+              <span className="font-serif text-xs text-faint italic">{SOURCE[calendar.kind]}</span>
+            </button>
+            {picking === calendar.id && (
+              <div className="absolute top-full left-0 z-30 mt-1 rounded-full border border-border bg-background px-2.5 py-2 shadow-[0_10px_26px_var(--panel-shadow)]">
+                <Swatches
+                  label={`Colour of ${calendar.name}`}
+                  chosen={calendar.colour}
+                  onChoose={(colour) => {
+                    calendars.recolour(calendar.id, colour);
+                    setPicking(null);
+                  }}
+                />
+              </div>
+            )}
+          </div>
         ))}
         <button
           type="button"

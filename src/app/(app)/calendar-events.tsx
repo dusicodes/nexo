@@ -10,6 +10,7 @@ import {
   toMinutes,
   type Placement,
 } from "@/calendar/times";
+import type { CalendarColour } from "@/calendar/colours";
 import { moveTask, resizeTask, type Drop } from "@/calendar/task-times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
 import type { LocalDate } from "@/tasks/local-date";
@@ -308,6 +309,7 @@ export function eventsOfDay(
 /** One day's Events, placed in its hours and side by side where they overlap. */
 export function DayEvents({
   events,
+  colour,
   placed,
   hourPx,
   heldId,
@@ -321,6 +323,8 @@ export function DayEvents({
   onDelete,
 }: {
   events: CalendarEvent[];
+  /** nexo's own Calendar's colour, washed under its Events. */
+  colour: CalendarColour;
   /** Where each sits across the day, worked out with the day's other entries, timed Tasks included (sideBySide). */
   placed: Map<string, Placement>;
   hourPx: number;
@@ -353,8 +357,9 @@ export function DayEvents({
         role="group"
         aria-label={`${event.title || "New Event"}, ${time}`}
         tabIndex={saving || renaming ? undefined : 0}
+        data-calendar-colour={colour}
         className={cn(
-          "group/event absolute touch-none overflow-hidden rounded-lg bg-event px-[7px] py-[3px] text-[12.5px] leading-[1.3] text-foreground select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "group/event calendar-wash absolute touch-none overflow-hidden rounded-lg px-[7px] py-[3px] text-[12.5px] leading-[1.3] text-foreground select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           saving ? "pointer-events-none" : "cursor-grab",
           heldId === event.id && "z-20 cursor-grabbing shadow-[0_10px_26px_var(--panel-shadow)]",
           heldId !== event.id && isPast(event) && "opacity-55",

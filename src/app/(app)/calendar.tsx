@@ -67,6 +67,8 @@ export function Calendar() {
   const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const calendars = useCalendars(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const nexoShown = calendars.isShown(NEXO_CALENDAR_ID);
+  const nexoColour =
+    calendars.calendars?.find((calendar) => calendar.id === NEXO_CALENDAR_ID)?.colour ?? NEXO_COLOUR;
   const calendarTasks = useCalendarTasks(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
@@ -303,6 +305,7 @@ export function Calendar() {
                     />
                     <DayEvents
                       events={own}
+                      colour={nexoColour}
                       placed={placed}
                       hourPx={HOUR_PX}
                       heldId={heldId(drag)}

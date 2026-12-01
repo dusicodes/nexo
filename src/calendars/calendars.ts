@@ -98,6 +98,7 @@ export class CalendarNotFoundError extends Error {
 }
 
 const NEXO_SHOWN_KEY = "calendar.nexo.shown";
+const NEXO_COLOUR_KEY = "calendar.nexo.colour";
 
 type SubscriptionRow = typeof subscriptions.$inferSelect;
 
@@ -119,6 +120,19 @@ async function nexoShown(): Promise<boolean> {
   return row === undefined ? true : row.value !== false;
 }
 
+async function nexoColour(): Promise<CalendarColour> {
+  const [row] = await getDb().select().from(settings).where(eq(settings.key, NEXO_COLOUR_KEY));
+  return isCalendarColour(row?.value) ? row.value : NEXO_COLOUR;
+}
+
+/** Keeps one of nexo's own Calendar's choices in the settings store. */
+async function keepNexoSetting(key: string, value: unknown): Promise<void> {
+  await getDb()
+    .insert(settings)
+    .values({ key, value })
+    .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+}
+
 async function subscriptionRows(): Promise<SubscriptionRow[]> {
   return getDb().select().from(subscriptions).orderBy(asc(subscriptions.seq));
 }
@@ -129,7 +143,7 @@ export async function list(): Promise<OwnerCalendar[]> {
     kind: "nexo",
     id: NEXO_CALENDAR_ID,
     name: "nexo",
-    colour: NEXO_COLOUR,
+    colour: await nexoColour(),
     shown: await nexoShown(),
   };
   return [nexo, ...(await subscriptionRows()).map(toCalendar)];
@@ -266,9 +280,14 @@ export async function rename(id: string, name: string): Promise<SubscriptionCale
   return update(id, { name: cleanName(name) });
 }
 
-/** Gives a Subscription a new colour. nexo's own Calendar keeps its colour. */
-export async function recolour(id: string, colour: CalendarColour): Promise<SubscriptionCalendar> {
-  return update(id, { colour: checkColour(colour) });
+/** Gives a Calendar, nexo's own included, a new colour. The choice is kept. */
+export async function recolour(id: string, colour: CalendarColour): Promise<void> {
+  const checked = checkColour(colour);
+  if (id === NEXO_CALENDAR_ID) {
+    await keepNexoSetting(NEXO_COLOUR_KEY, checked);
+    return;
+  }
+  await update(id, { colour: checked });
 }
 
 /** Switches a Calendar, nexo's own included, on or off. The choice is kept. */
@@ -277,10 +296,7 @@ export async function setShown(id: string, shown: boolean): Promise<void> {
     throw new Error("Shown must be true or false.");
   }
   if (id === NEXO_CALENDAR_ID) {
-    await getDb()
-      .insert(settings)
-      .values({ key: NEXO_SHOWN_KEY, value: shown })
-      .onConflictDoUpdate({ target: settings.key, set: { value: shown, updatedAt: new Date() } });
+    await keepNexoSetting(NEXO_SHOWN_KEY, shown);
     return;
   }
   await update(id, { shown });

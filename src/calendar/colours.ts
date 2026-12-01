@@ -15,7 +15,7 @@ export function isCalendarColour(value: unknown): value is CalendarColour {
 /** The id of nexo's own Calendar, the default one, which is always there. */
 export const NEXO_CALENDAR_ID = "nexo";
 
-/** nexo's own Calendar is always clay, the colour its Events have had since #41. */
+/** nexo's own Calendar starts clay, the colour its Events have had since #41; the owner can change it. */
 export const NEXO_COLOUR: CalendarColour = "clay";
 
 /** The first colour no Calendar has yet, so a new one stands apart; once all are taken, they repeat. */
