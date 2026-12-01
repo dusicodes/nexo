@@ -135,7 +135,7 @@ Boundary rules:
 | Desktop persistence | SQLite managed by the Tauri shell, exposed to the app | `selected` |
 | Server data path | Same Drizzle schema against a Postgres server through `pg` (node-postgres): `pglite-server` in development, a real Postgres for a self-hosted deployment or future sync hub. Exercised against `pglite-server`; not yet against a real Postgres | `implemented` |
 | Schema portability | Keep SQL within Drizzle's portable subset so one schema serves all three backends. The committed schema already stays within the subset | `implemented` |
-| Tasks | `tasks` table, read and written only through the Tasks module (`src/tasks/tasks.ts`). Planned and completed days are local calendar days stored as `YYYY-MM-DD` text; the browser sends its local day with every call, so the server never infers a time zone. An identity `seq` column records insertion order, which `created_at` cannot (two inserts in one millisecond tie on PGlite). Deleting returns a full snapshot of the row and restoring re-inserts it with its original id and `seq`, so an undone delete puts the Task back in its place (issue #32). Checklist items live inside the `details` text as `[] `/`[x] ` line markers, read by pure functions in `src/tasks/details.ts` that the page shares (issue #34). A Task is done exactly when `completed_day` is set; Today lists the open Tasks planned for that day or earlier and those completed that day in the order they were added, so a done Task keeps its place (issue #30); since a Task is added for the day it is written, Carried-over Tasks come first. Tasks planned for a later day are not listed. The carry-over rules (`isOnToday`, `isCarriedOver`, the "from Tuesday" hint) are pure functions in `src/tasks/carry-over.ts` that the page shares (issue #31); the page's use of them has no automated test. Tested against in-memory PGlite with the real migrations | `implemented` |
+| Tasks | `tasks` table, read and written only through the Tasks module (`src/tasks/tasks.ts`). Planned and completed days are local calendar days stored as `YYYY-MM-DD` text; the browser sends its local day with every call, so the server never infers a time zone. An identity `seq` column records insertion order, which `created_at` cannot (two inserts in one millisecond tie on PGlite). Deleting returns a full snapshot of the row and restoring re-inserts it with its original id and `seq`, so an undone delete puts the Task back in its place (issue #32). Checklist items live inside the `details` text as `[] `/`[x] ` line markers, read by pure functions in `src/tasks/details.ts` that the page shares (issue #34). A Task is done exactly when `completed_day` is set; Today lists the open Tasks planned for that day or earlier and those completed that day in the order they were added, so a done Task keeps its place (issue #30); since a Task is added for the day it is written, Carried-over Tasks come first. Tasks planned for a later day are not listed. The carry-over rules (`isOnToday`, `isCarriedOver`, the "from Tuesday" hint) are pure functions in `src/tasks/carry-over.ts` that the page shares (issue #31); the page's use of them has no automated test. A Task's optional Planned time is two nullable `HH:MM` wall-clock columns, `planned_start` and `planned_end`, on its Planned day (D12, ADR-0002), both set or both null (issue #42); `add` takes one, `plan` sets Planned day and time together (or clears the time), refusing anything but a same-day span, and `between` lists the Tasks planned for a range of days, done ones included, for the Calendar. Today hides the old time of a Task planned for an earlier day (a Carried-over Task, or one carried over and done today), and a time set there moves such a Task to today (`timeOnToday`, `planFromToday` in `src/tasks/carry-over.ts`); the time control's text is read by `readPlannedTime` in `src/tasks/planned-time.ts`; titles are never parsed. Tested against in-memory PGlite with the real migrations | `implemented` |
 | Events | `events` table, read and written only through the Events module (`src/events/events.ts`), for Events made in nexo (issue #41). An Event's day is a `YYYY-MM-DD` local day and its start and end are `HH:MM` wall-clock text on that day, `"24:00"` meaning midnight at its end (D12); it starts and ends on the same day, and the module refuses anything else. Moving and resizing are one call (`reschedule`) that sets day, start and end. Deleting returns a full snapshot and restoring re-inserts it, as for Tasks. The wall-clock rules, quarter-hour snapping, the side-by-side layout of overlapping Events and the Panel's "next Event" are pure functions in `src/calendar/times.ts` that the page shares, tested; the page's own code (drag handling, saving changes and reloading on failure, the Panel) has no automated test and was checked by hand in a browser. The module is tested against in-memory PGlite with the real migrations | `implemented` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
@@ -159,7 +159,8 @@ Panel showing a summary; clicking a Panel focuses it, and the Focus remounts, so
 feature loads its own data whether it is the Focus or a Panel (Today's Panel calls the
 same Server Functions as the Today page). Features so far: Today and the Calendar. While the
 Calendar is the Focus the Panels float from the bottom corner, below its controls, so
-Today's Tasks stay tickable (and, with #42, draggable). Below 1280px a nav
+Today's Tasks stay tickable (dragging them from the Today Panel onto the Calendar is
+not built). Below 1280px a nav
 bar replaces the Panels. The browser clock (`src/app/(app)/clock.ts`) is shared by Today
 and the Calendar. The Calendar's day arithmetic (weeks Monday to Sunday, Week and Day
 views, the heading) is pure functions in `src/calendar/days.ts`, and its wall-clock
@@ -167,7 +168,13 @@ times in `src/calendar/times.ts`, both tested. nexo's own Events (issue #41) are
 moved, resized, renamed and deleted with undo in the Calendar's hours
 (`src/app/(app)/calendar-events.tsx`, `use-events.ts`), changing on the page first and
 reloading from the server if a save fails, as Today does; the Calendar Panel names the
-Event on now or next today. The shell and the Calendar view themselves have no automated
+Event on now or next today. Tasks sit on the Calendar too (issue #42,
+`src/app/(app)/calendar-tasks.tsx`, `use-tasks.ts`): one with a Planned time in its day's
+hours, beside Events where they overlap, one without in the day's top strip. The Events
+drag carries them between strip and hours, across days and by their bottom edge, and
+they can be ticked there; where a drag takes a Task is pure functions in
+`src/calendar/task-times.ts`, tested. Today gives a Task a Planned time when it is written
+or later through an explicit time control. The Calendar Panel still names Events only. The shell and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -372,7 +379,9 @@ ticks Checklist items within those Details (issue #34), and completes and reopen
 now the Focus/Panel shell (ADR-0001, issue #40): Today is the starting Focus with the
 Calendar as a Panel, and the Calendar's Week and Day views show the hours, where the
 owner draws, moves, resizes, renames and deletes nexo's own Events (issue #41, spec
-#39); the Calendar Panel names the next Event today. Today is
+#39); the Calendar Panel names the next Event today. Tasks have an optional Planned time,
+set on Today, and sit on the Calendar, in the hours or the day's strip, where they can be
+dragged and ticked (issue #42). Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -435,7 +444,7 @@ out-of-scope sections, and change only with the PRD):
   the minute); Events from Subscriptions and Calendar accounts are cached as UTC instants
   or all-day days and shown in the browser's zone (ADR
   `docs/adr/0002-nexo-times-are-wall-clock-outside-times-are-instants.md`; `implemented`
-  for nexo Events, issue #41; `selected` for Planned times and outside Events).
+  for nexo Events, issue #41, and Planned times, issue #42; `selected` for outside Events).
 
 **Recording further decisions:** significant decisions beyond this list get a dated entry
 in the change log below; decisions with long-term consequences also get a short ADR in
@@ -488,6 +497,16 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-01 - Planned time on Tasks, and Tasks on the Calendar (issue #42, spec #39): the
+  `tasks` table gains nullable `planned_start` and `planned_end` wall-clock text (D12,
+  ADR-0002, migration `0003_planned_time`); the Tasks module gains `plan` and `between`,
+  and `add` takes an optional Planned time. Today sets, changes and clears it through a
+  time control (never by parsing titles), hides the old time of a Task from an earlier
+  day, and moves such a Task given a time there to today. The Calendar shows timed Tasks in the
+  hours beside Events and untimed ones in the day's strip; dragging moves them between
+  the two and across days, resizing changes the end, and they can be ticked done there.
+  The pure rules are tested; the page code was checked by hand in a browser. Updates
+  sections 6, 7, 12 and 13 (D12).
 - 2026-11-28 - nexo's own Events (issue #41, spec #39): an `events` table and the Events
   module as the second repository, storing wall-clock day, start and end text (D12). The
   Calendar draws, moves, resizes, renames and deletes them with undo, snapped to a

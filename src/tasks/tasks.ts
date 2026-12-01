@@ -1,11 +1,13 @@
-import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { tasks } from "@/db/schema";
 import { isCarriedOver } from "./carry-over";
 import { normaliseDetails, tickChecklistItem, type ChecklistItemRef } from "./details";
 import { isLocalDate, type LocalDate } from "./local-date";
+import { isPlannedTime, type PlannedTime, type TaskPlan } from "./planned-time";
 
 export { NotAChecklistItemError, type ChecklistItemRef } from "./details";
+export type { PlannedTime, TaskPlan } from "./planned-time";
 
 /**
  * The Tasks module: the only code that reads or writes Tasks (GLOSSARY.md).
@@ -24,6 +26,8 @@ export type TodayTask = {
   /** Plain text under the title, exactly as typed; empty when there are none. */
   details: string;
   plannedDay: LocalDate;
+  /** When on its Planned day the Task is meant to be done; null when it has no time. */
+  plannedTime: PlannedTime | null;
   /** The local day the Task was completed; null while it is open. */
   completedDay: LocalDate | null;
   /** Where the Task stands: Today lists Tasks by ascending seq. */
@@ -36,6 +40,10 @@ function toTodayTask(row: TaskSnapshot): TodayTask {
     title: row.title,
     details: row.details,
     plannedDay: row.plannedDay,
+    plannedTime:
+      row.plannedStart === null || row.plannedEnd === null
+        ? null
+        : { start: row.plannedStart, end: row.plannedEnd },
     completedDay: row.completedDay,
     seq: row.seq,
   };
@@ -55,6 +63,28 @@ export class BlankTaskTitleError extends Error {
   }
 }
 
+/** Thrown when a Planned time is not a start and a later end within one day. */
+export class InvalidPlannedTimeError extends Error {
+  constructor(time: unknown) {
+    super(`Not a Planned time (a same-day span of HH:MM times): ${JSON.stringify(time)}.`);
+    this.name = "InvalidPlannedTimeError";
+  }
+}
+
+/** The Planned time as its two columns; both null when there is none. */
+function plannedTimeColumns(time: PlannedTime | null): {
+  plannedStart: string | null;
+  plannedEnd: string | null;
+} {
+  if (time === null) {
+    return { plannedStart: null, plannedEnd: null };
+  }
+  if (!isPlannedTime(time)) {
+    throw new InvalidPlannedTimeError(time);
+  }
+  return { plannedStart: time.start, plannedEnd: time.end };
+}
+
 /** Thrown when an id names no stored Task. */
 export class TaskNotFoundError extends Error {
   constructor(id: string) {
@@ -71,12 +101,20 @@ function cleanTitle(title: string): string {
   return trimmed;
 }
 
-/** Adds an open Task planned for `localDate`. */
-export async function add(title: string, localDate: LocalDate): Promise<TodayTask> {
+/** Adds an open Task planned for `localDate`, at `plannedTime` on it if given. */
+export async function add(
+  title: string,
+  localDate: LocalDate,
+  plannedTime: PlannedTime | null = null,
+): Promise<TodayTask> {
   assertLocalDate(localDate);
   const [created] = await getDb()
     .insert(tasks)
-    .values({ title: cleanTitle(title), plannedDay: localDate })
+    .values({
+      title: cleanTitle(title),
+      plannedDay: localDate,
+      ...plannedTimeColumns(plannedTime),
+    })
     .returning();
   return toTodayTask(created);
 }
@@ -108,6 +146,41 @@ export async function today(localDate: LocalDate): Promise<TodayListing[]> {
     ...toTodayTask(row),
     carriedOver: isCarriedOver(row, localDate),
   }));
+}
+
+/**
+ * The Tasks planned for the days from `from` to `to`, both included, open and
+ * done, by day and then in the order they were added: what the Calendar
+ * shows. A Carried-over Task stays on its Planned day here.
+ */
+export async function between(from: LocalDate, to: LocalDate): Promise<TodayTask[]> {
+  assertLocalDate(from);
+  assertLocalDate(to);
+  const rows = await getDb()
+    .select()
+    .from(tasks)
+    .where(and(gte(tasks.plannedDay, from), lte(tasks.plannedDay, to)))
+    .orderBy(asc(tasks.plannedDay), asc(tasks.seq));
+  return rows.map(toTodayTask);
+}
+
+
+/**
+ * Sets when a Task is meant to be done: its Planned day and its Planned time
+ * on that day, or no time (null). The Calendar moves a Task with it, and
+ * Today gives it a time or clears it.
+ */
+export async function plan(id: string, { plannedDay, plannedTime }: TaskPlan): Promise<TodayTask> {
+  assertLocalDate(plannedDay);
+  const [planned] = await getDb()
+    .update(tasks)
+    .set({ plannedDay, ...plannedTimeColumns(plannedTime), updatedAt: new Date() })
+    .where(eq(tasks.id, id))
+    .returning();
+  if (planned === undefined) {
+    throw new TaskNotFoundError(id);
+  }
+  return toTodayTask(planned);
 }
 
 /** Gives a Task a new title. */
@@ -224,7 +297,8 @@ export async function restore(snapshot: TaskSnapshot): Promise<TodayTask> {
 }
 
 function checkSnapshot(snapshot: TaskSnapshot): TaskSnapshot {
-  const { id, seq, title, details, plannedDay, completedDay, createdAt, updatedAt } = snapshot;
+  const { id, seq, title, details, plannedDay, plannedStart, plannedEnd, completedDay, createdAt, updatedAt } =
+    snapshot;
   if (
     typeof id !== "string" ||
     !Number.isSafeInteger(seq) ||
@@ -245,6 +319,12 @@ function checkSnapshot(snapshot: TaskSnapshot): TaskSnapshot {
     title: cleanTitle(title),
     details,
     plannedDay,
+    ...plannedTimeColumns(
+      // A half-set pair is not a Planned time: "" fails the check.
+      plannedStart === null && plannedEnd === null
+        ? null
+        : { start: plannedStart ?? "", end: plannedEnd ?? "" },
+    ),
     completedDay,
     createdAt,
     updatedAt,
