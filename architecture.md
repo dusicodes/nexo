@@ -137,13 +137,15 @@ Boundary rules:
 | Schema portability | Keep SQL within Drizzle's portable subset so one schema serves all three backends. The committed schema already stays within the subset | `implemented` |
 | Tasks | `tasks` table, read and written only through the Tasks module (`src/tasks/tasks.ts`). Planned and completed days are local calendar days stored as `YYYY-MM-DD` text; the browser sends its local day with every call, so the server never infers a time zone. An identity `seq` column records insertion order, which `created_at` cannot (two inserts in one millisecond tie on PGlite). Deleting returns a full snapshot of the row and restoring re-inserts it with its original id and `seq`, so an undone delete puts the Task back in its place (issue #32). Checklist items live inside the `details` text as `[] `/`[x] ` line markers, read by pure functions in `src/tasks/details.ts` that the page shares (issue #34). A Task is done exactly when `completed_day` is set; Today lists the open Tasks planned for that day or earlier and those completed that day in the order they were added, so a done Task keeps its place (issue #30); since a Task is added for the day it is written, Carried-over Tasks come first. Tasks planned for a later day are not listed. The carry-over rules (`isOnToday`, `isCarriedOver`, the "from Tuesday" hint) are pure functions in `src/tasks/carry-over.ts` that the page shares (issue #31); the page's use of them has no automated test. Tested against in-memory PGlite with the real migrations | `implemented` |
 | Events | `events` table, read and written only through the Events module (`src/events/events.ts`), for Events made in nexo (issue #41). An Event's day is a `YYYY-MM-DD` local day and its start and end are `HH:MM` wall-clock text on that day, `"24:00"` meaning midnight at its end (D12); it starts and ends on the same day, and the module refuses anything else. Moving and resizing are one call (`reschedule`) that sets day, start and end. Deleting returns a full snapshot and restoring re-inserts it, as for Tasks. The wall-clock rules, quarter-hour snapping, the side-by-side layout of overlapping Events and the Panel's "next Event" are pure functions in `src/calendar/times.ts` that the page shares, tested; the page's own code (drag handling, saving changes and reloading on failure, the Panel) has no automated test and was checked by hand in a browser. The module is tested against in-memory PGlite with the real migrations | `implemented` |
+| Calendars and Subscriptions | `subscriptions` table and the nexo Calendar's on/off switch (a `settings` key), read and written only through the Calendars module (`src/calendars/calendars.ts`, issue #43). Adding a Subscription fetches its link on the server first and refuses one that does not give an iCal calendar; a `webcal://` link is read as `https://`. The row keeps the calendar text from the last fetch that worked (the provider cache, see section 14) and when it was fetched; a failed refresh keeps that copy and marks the Subscription as failing. Its Events are read out of the copy for the range the Calendar shows, by pure functions in `src/calendar/ics.ts` over `ical.js`: repeating Events (RRULE, RDATE, EXDATE, changed and cancelled occurrences) are expanded only for that range, timed Events come out as UTC instants with each occurrence's clock time read in its own zone (IANA zones through the runtime's Intl data, zones only the calendar defines through its VTIMEZONE, floating times in the browser's zone), and all-day Events as days (D12). The parsed copy is kept in server memory per fetch. Tested with fixture `.ics` files (`src/calendar/fixtures/`), and the module against in-memory PGlite with a fake `fetch`; no test reaches a real link | `implemented` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
 - **Data ownership:** each module writes its entities only through repositories. The UI
   and the AI tool layer mutate data through the same repositories; no ad-hoc SQL anywhere.
-- **Repositories so far:** the Tasks module and the Events module. The Today page
-  reaches Tasks through Server Functions (`src/app/(app)/today-actions.ts`) and the
-  Calendar reaches Events through `src/app/(app)/calendar-actions.ts`; each Server
+- **Repositories so far:** the Tasks module, the Events module and the Calendars module.
+  The Today page reaches Tasks through Server Functions (`src/app/(app)/today-actions.ts`) and the
+  Calendar reaches Events through `src/app/(app)/calendar-actions.ts` and Calendars through
+  `src/app/(app)/calendars-actions.ts`; each Server
   Function checks the session itself before calling the module. Assistant tools calling the same module is
   `selected` (D4).
 - **Sync-ready by construction:** because every read and write passes through
@@ -167,7 +169,17 @@ times in `src/calendar/times.ts`, both tested. nexo's own Events (issue #41) are
 moved, resized, renamed and deleted with undo in the Calendar's hours
 (`src/app/(app)/calendar-events.tsx`, `use-events.ts`), changing on the page first and
 reloading from the server if a save fails, as Today does; the Calendar Panel names the
-Event on now or next today. The shell and the Calendar view themselves have no automated
+Event on now or next today (nexo's own Events only). Subscriptions (issue #43) show
+beside them: a Calendar list under the heading switches each Calendar, nexo's own
+included, on or off and opens an editor to add, rename, recolour and remove
+Subscriptions (`calendar-subscriptions.tsx`, `use-calendars.ts`). Opening the Calendar
+refreshes Subscriptions not fetched in the last five minutes, and it refreshes them every
+fifteen minutes while open; a Subscription whose link failed shows its last copy with a
+quiet note. Its Events are read-only: timed ones sit in the hours at the browser's local
+time, split at midnight (`src/calendar/zones.ts`, tested) and laid out side by side with
+nexo's own, and all-day ones go in the day's top strip. Each Calendar has one of five
+colours, theme tokens (`--calendar-*`) washed under its Events; text contrast on the
+washes is tested. The shell and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -293,7 +305,7 @@ confirmation. The GitHub dashboard is read-first; any write actions are confirm-
 
 ## 10. Integration boundaries
 
-No integration is implemented. Each integration gets: a provider adapter interface,
+Calendar subscriptions (ICS links) are implemented (issue #43); no other integration is. Each integration gets: a provider adapter interface,
 minimal OAuth scopes, a local cache of fetched data, and no background writes.
 
 | Integration | Purpose | Status | Write posture |
@@ -301,7 +313,7 @@ minimal OAuth scopes, a local cache of fetched data, and no background writes.
 | GitHub | Unfinished PRs, reviews waiting on the user, activity feeding "what to build next" | `selected` for v1 | Read-first dashboard; any write actions `proposed` and per-action confirmed |
 | Reading list | Save, organize, and read later; web articles first, PDF/EPUB later | `selected` for v1 | Local data; formats beyond web `proposed` |
 | Email (Gmail / Microsoft) | Aggregate inbox streams into one triage view | `deferred` (post-v1) | Read-first; sending is per-action confirmed |
-| Calendar subscriptions (ICS links) | Show a pasted calendar link as a read-only Calendar | `selected` for v1 | Permanently read |
+| Calendar subscriptions (ICS links) | Show a pasted calendar link as a read-only Calendar. The Next.js server fetches the link (the browser cannot, because of CORS) with a timeout and a size cap; only http(s) links are fetched. No OAuth: a Subscription's link is its only credential, stored in the local database | `implemented` (issue #43); the fixture tests cover parsing and expansion, and a real link (gov.uk bank holidays) was checked by hand | Permanently read |
 | Google Calendar | Several Calendar accounts, all their calendars, beside nexo's own Events | `selected` for v1 | Read first; writes (pushing nexo Events and timed Tasks) `selected` later in v1, per-action confirmed |
 | Notion calendar | Notion as a calendar source | `deferred` (post-v1) | Read |
 | Feeds (RSS, news, curated YouTube) | Tech digest | `deferred` (post-v1) | Read |
@@ -372,7 +384,9 @@ ticks Checklist items within those Details (issue #34), and completes and reopen
 now the Focus/Panel shell (ADR-0001, issue #40): Today is the starting Focus with the
 Calendar as a Panel, and the Calendar's Week and Day views show the hours, where the
 owner draws, moves, resizes, renames and deletes nexo's own Events (issue #41, spec
-#39); the Calendar Panel names the next Event today. Today is
+#39); the Calendar Panel names the next Event today. Pasted ICS links show as
+read-only Subscriptions beside them, and each Calendar can be switched on or off
+(issue #43). Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -435,7 +449,8 @@ out-of-scope sections, and change only with the PRD):
   the minute); Events from Subscriptions and Calendar accounts are cached as UTC instants
   or all-day days and shown in the browser's zone (ADR
   `docs/adr/0002-nexo-times-are-wall-clock-outside-times-are-instants.md`; `implemented`
-  for nexo Events, issue #41; `selected` for Planned times and outside Events).
+  for nexo Events, issue #41, and Subscription Events, issue #43; `selected` for Planned
+  times and Calendar account Events).
 
 **Recording further decisions:** significant decisions beyond this list get a dated entry
 in the change log below; decisions with long-term consequences also get a short ADR in
@@ -460,6 +475,11 @@ in the change log below; decisions with long-term consequences also get a short 
   the desktop app becomes the primary shape. Decides how much to invest in the Postgres
   server path.
 - **Provider cache lifecycle:** retention and deletion semantics for cached provider data.
+  Settled for Subscriptions (issue #43): the cache is one copy per Subscription, the
+  calendar text from its last fetch that worked. A fetch that works replaces it, a fetch
+  that fails keeps it (and the Calendar says so), and removing the Subscription deletes
+  it with the row; nothing older is kept. Still open for Calendar accounts and later
+  providers.
 
 ## 15. Risks
 
@@ -487,6 +507,15 @@ link); update section 13 for lasting decisions; write a short ADR in
 `docs/adr/` for decisions with long-term consequences.
 
 **Change log:**
+
+- 2026-12-01 - Subscriptions (issue #43, spec #39): a `subscriptions` table and the
+  Calendars module as the third repository, which also keeps nexo's own Calendar's
+  on/off switch. The server fetches a pasted ICS link and caches its text; `ical.js`
+  parses it and repeating Events are expanded per shown range into instants and days
+  (D12). The Calendar gets a Calendar list (on/off, add, rename, recolour, remove),
+  five Calendar colour tokens, read-only outside Events in the hours and the top strip,
+  and a quiet note when a refresh fails. Settles the provider cache lifecycle for
+  Subscriptions. Updates sections 6, 7, 10, 12, 13 and 14.
 
 - 2026-11-28 - nexo's own Events (issue #41, spec #39): an `events` table and the Events
   module as the second repository, storing wall-clock day, start and end text (D12). The

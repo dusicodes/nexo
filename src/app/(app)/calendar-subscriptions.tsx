@@ -1,0 +1,353 @@
+"use client";
+
+import { useState } from "react";
+import { cn } from "cn";
+import { CALENDAR_COLOURS, nextColour, type CalendarColour } from "@/calendar/colours";
+import { toMinutes, type Placement, type WallClockTime } from "@/calendar/times";
+import { spansOnDays } from "@/calendar/zones";
+import type { Calendar, SubscriptionCalendar, SubscriptionEvent } from "@/calendars/calendars";
+import type { LocalDate } from "@/tasks/local-date";
+import type { useCalendars } from "./use-calendars";
+
+/**
+ * Subscriptions on the Calendar (issue #43): the Calendar list that switches
+ * each Calendar on or off and adds, renames, recolours and removes
+ * Subscriptions, and their Events, which are read-only: all-day ones in the
+ * day's top strip, timed ones in the hours at the owner's local time.
+ */
+
+type Calendars = ReturnType<typeof useCalendars>;
+
+/** A timed outside Event's part on one day, as the hours show it. */
+export type OutsideSpan = {
+  id: string;
+  title: string;
+  location: string | null;
+  calendarId: string;
+  day: LocalDate;
+  start: WallClockTime;
+  end: WallClockTime;
+};
+
+/** The shown Subscriptions' timed Events on `day`, in `zone`'s wall-clock time. */
+export function outsideSpansOfDay(
+  day: LocalDate,
+  events: SubscriptionEvent[],
+  isShown: (calendarId: string) => boolean,
+  zone: string,
+): OutsideSpan[] {
+  return events.flatMap((event) =>
+    event.allDay || !isShown(event.calendarId)
+      ? []
+      : spansOnDays(event.start, event.end, [day], zone).map((span) => ({
+          id: event.id,
+          title: event.title,
+          location: event.location,
+          calendarId: event.calendarId,
+          ...span,
+        })),
+  );
+}
+
+const SOURCE: Record<Calendar["kind"], string> = { nexo: "your own", subscription: "calendar link" };
+
+const colourOf = (calendars: Calendar[] | null, id: string): CalendarColour =>
+  calendars?.find((calendar) => calendar.id === id)?.colour ?? "clay";
+
+const nameOf = (calendars: Calendar[] | null, id: string) =>
+  calendars?.find((calendar) => calendar.id === id)?.name ?? "";
+
+/** The shown Subscriptions' all-day Events on `day`, for its top strip. */
+export function AllDayEvents({
+  day,
+  calendars,
+}: {
+  day: LocalDate;
+  calendars: Calendars;
+}) {
+  const events = calendars.events.filter(
+    (event) =>
+      event.allDay && calendars.isShown(event.calendarId) && event.day <= day && day <= event.lastDay,
+  );
+  if (events.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="flex flex-col gap-[3px] p-[3px]">
+      {events.map((event) => (
+        <li
+          key={event.id}
+          data-calendar-colour={colourOf(calendars.calendars, event.calendarId)}
+          title={`${nameOf(calendars.calendars, event.calendarId)} · from a calendar link, read-only`}
+          className="calendar-wash truncate rounded-[7px] px-[7px] py-[3px] text-[12.5px] text-foreground"
+        >
+          {event.title}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One day's timed Subscription Events in its hours, placed beside nexo's own. Read-only. */
+export function OutsideDayEvents({
+  spans,
+  placed,
+  hourPx,
+  calendars,
+  isPast,
+}: {
+  spans: OutsideSpan[];
+  placed: Map<string, Placement>;
+  hourPx: number;
+  calendars: Calendar[] | null;
+  isPast: (span: OutsideSpan) => boolean;
+}) {
+  return spans.map((span) => {
+    const { column, columns } = placed.get(span.id) ?? { column: 0, columns: 1 };
+    const top = (toMinutes(span.start) / 60) * hourPx;
+    const height = Math.max(((toMinutes(span.end) - toMinutes(span.start)) / 60) * hourPx, 18) - 2;
+    const time = `${span.start}–${span.end}`;
+    const name = nameOf(calendars, span.calendarId);
+    return (
+      <div
+        key={span.id}
+        role="group"
+        aria-label={`${span.title}, ${time}, from ${name}`}
+        title={`${name} · from a calendar link, read-only`}
+        data-calendar-colour={colourOf(calendars, span.calendarId)}
+        className={cn(
+          "calendar-wash absolute overflow-hidden rounded-lg px-[7px] py-[3px] text-[12.5px] leading-[1.3] text-foreground",
+          isPast(span) && "opacity-55",
+        )}
+        style={{
+          top,
+          height,
+          left: `calc(${column} * 100% / ${columns} + 2px)`,
+          width: `calc(100% / ${columns} - 4px)`,
+        }}
+      >
+        <span className="block truncate">{span.title}</span>
+        {height > 34 && (
+          <span className="block truncate font-serif text-[11.5px] italic tabular-nums">
+            {time}
+            {span.location !== null && ` · ${span.location}`}
+          </span>
+        )}
+      </div>
+    );
+  });
+}
+
+/**
+ * The Calendar list: a chip per Calendar, nexo's own first, that switches it
+ * on or off, a quiet note for any Subscription whose link could not be
+ * fetched, and the Subscriptions editor behind its own button.
+ */
+export function CalendarList({ calendars }: { calendars: Calendars }) {
+  const [editing, setEditing] = useState(false);
+  if (calendars.calendars === null) {
+    return <div className="mt-5 min-h-[27px]" />;
+  }
+  const subscriptions = calendars.calendars.filter(
+    (calendar): calendar is SubscriptionCalendar => calendar.kind === "subscription",
+  );
+  const failing = subscriptions.filter((calendar) => calendar.failing && calendar.shown);
+  return (
+    <div className="mt-5">
+      <div role="group" aria-label="Calendars" className="flex flex-wrap items-center gap-2">
+        {calendars.calendars.map((calendar) => (
+          <button
+            key={calendar.id}
+            type="button"
+            aria-pressed={calendar.shown}
+            data-calendar-colour={calendar.colour}
+            className={cn(
+              "inline-flex items-center gap-[7px] rounded-full py-1 pr-2 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              calendar.shown ? "text-foreground" : "text-faint",
+            )}
+            onClick={() => calendars.setShown(calendar.id, !calendar.shown)}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-2 rounded-full border-[1.5px] border-(--calendar)",
+                calendar.shown && "bg-(--calendar)",
+              )}
+            />
+            {calendar.name}
+            <span className="font-serif text-xs text-faint italic">{SOURCE[calendar.kind]}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-expanded={editing}
+          className="px-1.5 font-serif text-sm text-muted-foreground italic transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => setEditing((open) => !open)}
+        >
+          {editing ? "Done" : subscriptions.length === 0 ? "Add a calendar link" : "Calendar links"}
+        </button>
+      </div>
+      {failing.length > 0 && (
+        <p className="mt-2 font-serif text-[13px] text-faint italic">
+          {failing.map((calendar) => staleNote(calendar)).join(" ")}
+        </p>
+      )}
+      {editing && (
+        <Subscriptions
+          subscriptions={subscriptions}
+          taken={calendars.calendars.map((calendar) => calendar.colour)}
+          calendars={calendars}
+        />
+      )}
+    </div>
+  );
+}
+
+function staleNote(calendar: SubscriptionCalendar): string {
+  if (calendar.fetchedAt === null) {
+    return `Couldn't reach ${calendar.name}.`;
+  }
+  const when = new Intl.DateTimeFormat(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(calendar.fetchedAt));
+  return `Couldn't reach ${calendar.name}; showing it as it was at ${when}.`;
+}
+
+const FAILURE: Record<string, string> = {
+  "not-a-link": "That isn't a web link. Paste one starting with https:// or webcal://.",
+  unreachable: "Couldn't reach that link. Check it, or try again in a moment.",
+  "not-a-calendar": "That link doesn't give a calendar. Look for an iCal or .ics link.",
+  failed: "Couldn't add that calendar. Try again.",
+};
+
+const fieldClass =
+  "min-w-0 border-b border-border bg-transparent py-1 text-sm outline-none placeholder:font-serif placeholder:text-muted-foreground placeholder:italic focus-visible:border-foreground";
+
+/** Rename, recolour and remove each Subscription, and add one from a pasted link. */
+function Subscriptions({
+  subscriptions,
+  taken,
+  calendars,
+}: {
+  subscriptions: SubscriptionCalendar[];
+  taken: CalendarColour[];
+  calendars: Calendars;
+}) {
+  const [url, setUrl] = useState("");
+  const [name, setName] = useState("");
+  const [colour, setColour] = useState<CalendarColour | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const newColour = colour ?? nextColour(taken);
+
+  const add = async (submit: React.FormEvent) => {
+    submit.preventDefault();
+    if (url.trim() === "" || adding) {
+      return;
+    }
+    setAdding(true);
+    setFailure(null);
+    const failed = await calendars.subscribe({ url, name, colour: newColour });
+    setAdding(false);
+    if (failed === null) {
+      setUrl("");
+      setName("");
+      setColour(null);
+    } else {
+      setFailure(FAILURE[failed]);
+    }
+  };
+
+  return (
+    <section aria-label="Calendar links" className="mt-4 flex max-w-[640px] flex-col gap-3">
+      {subscriptions.map((subscription) => (
+        <div key={subscription.id} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Swatches
+            label={`Colour of ${subscription.name}`}
+            chosen={subscription.colour}
+            onChoose={(chosen) => calendars.recolour(subscription.id, chosen)}
+          />
+          <input
+            aria-label={`Name of ${subscription.name}`}
+            defaultValue={subscription.name}
+            className={cn(fieldClass, "w-44")}
+            onBlur={(blur) => calendars.rename(subscription.id, blur.currentTarget.value)}
+            onKeyDown={(key) => key.key === "Enter" && key.currentTarget.blur()}
+          />
+          <span className="min-w-0 flex-1 truncate text-xs text-faint" title={subscription.url}>
+            {subscription.url}
+          </span>
+          <button
+            type="button"
+            className="font-serif text-sm text-muted-foreground italic transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => calendars.remove(subscription.id)}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <form onSubmit={add} className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Swatches label="Colour of the new calendar" chosen={newColour} onChoose={setColour} />
+        <input
+          aria-label="Calendar link"
+          placeholder="Paste an iCal link"
+          value={url}
+          className={cn(fieldClass, "min-w-56 flex-1")}
+          onChange={(change) => setUrl(change.currentTarget.value)}
+        />
+        <input
+          aria-label="Name"
+          placeholder="Name it"
+          value={name}
+          className={cn(fieldClass, "w-36")}
+          onChange={(change) => setName(change.currentTarget.value)}
+        />
+        <button
+          type="submit"
+          disabled={url.trim() === "" || adding}
+          className="font-serif text-sm text-link italic transition-colors hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground"
+        >
+          {adding ? "Reading it…" : "Subscribe"}
+        </button>
+      </form>
+      {failure !== null && (
+        <p role="alert" className="font-serif text-sm text-muted-foreground italic">
+          {failure}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Swatches({
+  label,
+  chosen,
+  onChoose,
+}: {
+  label: string;
+  chosen: CalendarColour;
+  onChoose: (colour: CalendarColour) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex gap-1.5">
+      {CALENDAR_COLOURS.map((colour) => (
+        <button
+          key={colour}
+          type="button"
+          role="radio"
+          aria-checked={chosen === colour}
+          aria-label={colour}
+          data-calendar-colour={colour}
+          className={cn(
+            "size-3.5 rounded-full bg-(--calendar) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            chosen === colour && "ring-[1.5px] ring-foreground ring-offset-2 ring-offset-background",
+          )}
+          onClick={() => onChoose(colour)}
+        />
+      ))}
+    </div>
+  );
+}

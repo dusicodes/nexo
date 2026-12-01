@@ -8,7 +8,7 @@ import {
   step,
   type CalendarView,
 } from "@/calendar/days";
-import { nextUp, toMinutes } from "@/calendar/times";
+import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
@@ -20,8 +20,15 @@ import {
   useEventDrag,
 } from "./calendar-events";
 import { loadEvents } from "./calendar-actions";
+import {
+  AllDayEvents,
+  CalendarList,
+  OutsideDayEvents,
+  outsideSpansOfDay,
+} from "./calendar-subscriptions";
 import { useLocalDate, useMinuteOfDay } from "./clock";
 import { UndoToast } from "./undo-toast";
+import { ownZone, useCalendars } from "./use-calendars";
 import { useEvents } from "./use-events";
 
 /** Height of one hour in the grid. */
@@ -34,9 +41,10 @@ const format = (day: LocalDate, options: Intl.DateTimeFormatOptions) =>
 
 /**
  * The Calendar as the Focus (GLOSSARY.md): Week or Day view of an hour grid,
- * with a strip on top of each day for what has no time, and nexo's own
- * Events in the hours (calendar-events.tsx). Timed Tasks arrive in a later
- * slice of spec #39.
+ * with a strip on top of each day for what has no time, nexo's own Events
+ * in the hours (calendar-events.tsx), and the Subscriptions' Events beside
+ * them (calendar-subscriptions.tsx), each Calendar switched on or off in the
+ * Calendar list. Timed Tasks arrive in a later slice of spec #39.
  */
 export function Calendar() {
   const today = useLocalDate();
@@ -48,6 +56,8 @@ export function Calendar() {
   const scrolled = useRef(false);
   const days = today === null ? null : shownDays(view, anchor ?? today);
   const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
+  const calendars = useCalendars(days?.[0] ?? null, days?.[days.length - 1] ?? null);
+  const nexoShown = calendars.isShown("nexo");
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -75,7 +85,7 @@ export function Calendar() {
     }
     stopRenaming();
   };
-  const isPast = (event: CalendarEvent) =>
+  const isPast = (event: EventTimes) =>
     today !== null &&
     now !== null &&
     (event.day < today || (event.day === today && toMinutes(event.end) <= now));
@@ -94,6 +104,7 @@ export function Calendar() {
   }
 
   const title = rangeTitle(days);
+  const zone = ownZone();
   const columns = {
     gridTemplateColumns: `44px repeat(${days.length}, minmax(0, 1fr))`,
   };
@@ -152,7 +163,9 @@ export function Calendar() {
         </div>
       </div>
 
-      <section aria-label={title} className="mt-9 overflow-x-auto pb-2">
+      <CalendarList calendars={calendars} />
+
+      <section aria-label={title} className="mt-7 overflow-x-auto pb-2">
         <div className={cn(view === "week" && "min-w-[600px]")}>
           <div className="grid" style={columns}>
             <div />
@@ -182,11 +195,13 @@ export function Calendar() {
               no time
             </div>
             {days.map((day) => (
-              // Untimed Tasks and all-day Events will sit here (#42, #43).
+              // Untimed Tasks will sit here too (#42).
               <div
                 key={day}
-                className="min-h-[30px] border-b border-l border-border"
-              />
+                className="min-h-[30px] min-w-0 border-b border-l border-border"
+              >
+                <AllDayEvents day={day} calendars={calendars} />
+              </div>
             ))}
           </div>
 
@@ -208,14 +223,24 @@ export function Calendar() {
                   ),
                 )}
               </div>
-              {days.map((day) => (
+              {days.map((day) => {
+                const own = nexoShown
+                  ? eventsOfDay(day, calendarEvents.events, drag, draft)
+                  : [];
+                const outside = outsideSpansOfDay(day, calendars.events, calendars.isShown, zone);
+                const placed = sideBySide([...own, ...outside]);
+                return (
                 <div
                   key={day}
                   {...{ [DAY_HOURS]: day }}
-                  className="relative cursor-crosshair border-l border-border"
+                  className={cn(
+                    "relative border-l border-border",
+                    nexoShown && "cursor-crosshair",
+                  )}
                   onPointerDown={(pointer) => {
                     // Only a press on the empty hours draws; Events handle their own.
-                    if (pointer.target === pointer.currentTarget) {
+                    // With nexo's own Calendar switched off, a new Event would vanish, so none is drawn.
+                    if (nexoShown && pointer.target === pointer.currentTarget) {
                       pressHours(pointer);
                     }
                   }}
@@ -234,13 +259,16 @@ export function Calendar() {
                       <span className="absolute -top-[4.5px] -left-1 size-[7px] rounded-full bg-link" />
                     </div>
                   )}
+                  <OutsideDayEvents
+                    spans={outside}
+                    placed={placed}
+                    hourPx={HOUR_PX}
+                    calendars={calendars.calendars}
+                    isPast={isPast}
+                  />
                   <DayEvents
-                    events={eventsOfDay(
-                      day,
-                      calendarEvents.events,
-                      drag,
-                      draft,
-                    )}
+                    events={own}
+                    placed={placed}
                     hourPx={HOUR_PX}
                     heldId={heldId(drag)}
                     renamingId={renamingId}
@@ -255,16 +283,20 @@ export function Calendar() {
                     onDelete={(event) => calendarEvents.remove(event.id)}
                   />
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
       </section>
 
-      {calendarEvents.error !== null && (
-        <p role="alert" className="mt-4 font-serif text-sm text-muted-foreground italic">
-          {calendarEvents.error}
-        </p>
+      {[calendarEvents.error, calendars.error].map(
+        (error) =>
+          error !== null && (
+            <p key={error} role="alert" className="mt-4 font-serif text-sm text-muted-foreground italic">
+              {error}
+            </p>
+          ),
       )}
 
       <footer className="mt-auto flex flex-wrap justify-center gap-x-[22px] gap-y-1 pt-10 text-xs text-faint">

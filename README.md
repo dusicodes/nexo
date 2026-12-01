@@ -199,7 +199,9 @@ tick Tasks done. Open Tasks from earlier days carry over onto Today (see `GLOSSA
 for the terms). Today opens as the Focus with the Calendar as a Panel beside it; click
 the Panel to open the Calendar's Week and Day views, where you draw your own Events
 across the hours, drag them to move or resize them, rename them and delete them with
-undo; the Calendar Panel names the next one today.
+undo; the Calendar Panel names the next one today. Paste an iCal/ICS link (a
+holiday calendar, a university timetable) to subscribe to it as a read-only Calendar,
+and switch each Calendar on or off from the list under the Calendar's heading.
 
 ### Requirements
 

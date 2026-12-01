@@ -6,9 +6,9 @@ import {
   fromMinutes,
   MINUTES_PER_DAY,
   SNAP_MINUTES,
-  sideBySide,
   snap,
   toMinutes,
+  type Placement,
 } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
 import type { LocalDate } from "@/tasks/local-date";
@@ -221,6 +221,7 @@ export function eventsOfDay(
 /** One day's Events, placed in its hours and side by side where they overlap. */
 export function DayEvents({
   events,
+  placed,
   hourPx,
   heldId,
   renamingId,
@@ -233,6 +234,8 @@ export function DayEvents({
   onDelete,
 }: {
   events: CalendarEvent[];
+  /** Where each sits across the day, worked out with the day's other entries (sideBySide). */
+  placed: Map<string, Placement>;
   hourPx: number;
   /** The Event being dragged, which floats above the rest. */
   heldId: string | null;
@@ -247,7 +250,6 @@ export function DayEvents({
   onDraftTyped: (title: string) => void;
   onDelete: (calendarEvent: CalendarEvent) => void;
 }) {
-  const placed = sideBySide(events);
   return events.map((event) => {
     const { column, columns } = placed.get(event.id) ?? { column: 0, columns: 1 };
     const top = (toMinutes(event.start) / 60) * hourPx;
