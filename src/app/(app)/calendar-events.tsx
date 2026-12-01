@@ -205,16 +205,17 @@ export function eventsOfDay(
   drag: Drag | null,
   draft: (EventTimes & { title: string }) | null,
 ): CalendarEvent[] {
-  const shown = events.flatMap((event) => {
-    const moving = drag !== null && drag.kind !== "create" && drag.event.id === event.id;
-    const times = moving ? drag.times : event;
+  const held = (event: CalendarEvent) =>
+    drag !== null && drag.kind !== "create" && drag.event.id === event.id ? drag.times : event;
+  // The new Event, while it is drawn, or waiting for its name (and maybe being moved).
+  const drawing: CalendarEvent | null =
+    drag?.kind === "create"
+      ? { id: DRAFT_ID, title: "", ...drag.times }
+      : draft && { id: DRAFT_ID, ...draft };
+  return [...events, ...(drawing === null ? [] : [drawing])].flatMap((event) => {
+    const times = held(event);
     return times.day === day ? [{ ...event, ...times }] : [];
   });
-  const drawing = drag?.kind === "create" ? { title: "", ...drag.times } : draft;
-  if (drawing !== null && drawing.day === day) {
-    shown.push({ id: DRAFT_ID, ...drawing });
-  }
-  return shown;
 }
 
 /** One day's Events, placed in its hours and side by side where they overlap. */
@@ -228,6 +229,7 @@ export function DayEvents({
   onRename,
   onStopRenaming,
   onTitle,
+  onDraftTyped,
   onDelete,
 }: {
   events: CalendarEvent[];
@@ -241,6 +243,8 @@ export function DayEvents({
   onRename: (calendarEvent: CalendarEvent) => void;
   onStopRenaming: () => void;
   onTitle: (calendarEvent: CalendarEvent, title: string) => void;
+  /** The new Event's title as it is typed, so moving it to another day keeps it. */
+  onDraftTyped: (title: string) => void;
   onDelete: (calendarEvent: CalendarEvent) => void;
 }) {
   const placed = sideBySide(events);
@@ -250,6 +254,9 @@ export function DayEvents({
     const height = Math.max(((toMinutes(event.end) - toMinutes(event.start)) / 60) * hourPx, 18) - 2;
     const saving = isSaving(event);
     const renaming = renamingId === event.id;
+    const isDraft = event.id === DRAFT_ID;
+    // The new Event moves and resizes while its name is still being typed.
+    const draggable = !saving && (!renaming || isDraft);
     const time = `${event.start}–${event.end}`;
     return (
       <div
@@ -270,8 +277,15 @@ export function DayEvents({
           width: `calc(100% / ${columns} - 4px)`,
         }}
         onPointerDown={(pointer) => {
-          if (!renaming && !(pointer.target as HTMLElement).closest("button")) {
+          if (draggable && !(pointer.target as HTMLElement).closest("button")) {
             onPress(pointer, event, false);
+          }
+        }}
+        // A press beside the title being typed would take its focus, which
+        // names (or drops) the new Event before it can be dragged.
+        onMouseDown={(mouse) => {
+          if (renaming && mouse.target !== mouse.currentTarget.querySelector("input")) {
+            mouse.preventDefault();
           }
         }}
         onDoubleClick={() => onRename(event)}
@@ -293,6 +307,8 @@ export function DayEvents({
             title={event.title}
             onDone={(title) => onTitle(event, title)}
             onCancel={onStopRenaming}
+            onTyped={isDraft ? onDraftTyped : undefined}
+            selectOnFocus={!isDraft}
           />
         ) : (
           <span className="block truncate">{event.title}</span>
@@ -302,22 +318,22 @@ export function DayEvents({
             {time}
           </span>
         )}
-        {!saving && !renaming && event.id !== DRAFT_ID && (
-          <>
-            <button
-              type="button"
-              aria-label={`Delete ${event.title}`}
-              className="absolute top-px right-[5px] text-sm text-foreground opacity-0 transition-opacity group-hover/event:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:outline-none"
-              onClick={() => onDelete(event)}
-            >
-              ×
-            </button>
-            <span
-              aria-hidden="true"
-              className="absolute inset-x-0 bottom-0 h-[7px] cursor-ns-resize after:absolute after:bottom-0.5 after:left-1/2 after:-ml-2 after:h-0.5 after:w-4 after:rounded-sm after:bg-current after:opacity-0 group-hover/event:after:opacity-35"
-              onPointerDown={(pointer) => onPress(pointer, event, true)}
-            />
-          </>
+        {!saving && !renaming && !isDraft && (
+          <button
+            type="button"
+            aria-label={`Delete ${event.title}`}
+            className="absolute top-px right-[5px] text-sm text-foreground opacity-0 transition-opacity group-hover/event:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:outline-none"
+            onClick={() => onDelete(event)}
+          >
+            ×
+          </button>
+        )}
+        {draggable && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-[7px] cursor-ns-resize after:absolute after:bottom-0.5 after:left-1/2 after:-ml-2 after:h-0.5 after:w-4 after:rounded-sm after:bg-current after:opacity-0 group-hover/event:after:opacity-35"
+            onPointerDown={(pointer) => onPress(pointer, event, true)}
+          />
         )}
       </div>
     );
@@ -332,10 +348,15 @@ function TitleInput({
   title,
   onDone,
   onCancel,
+  onTyped,
+  selectOnFocus,
 }: {
   title: string;
   onDone: (title: string) => void;
   onCancel: () => void;
+  onTyped?: (title: string) => void;
+  /** Renaming selects the old title; a new Event's half-typed one is kept. */
+  selectOnFocus: boolean;
 }) {
   const finished = useRef(false);
   const finish = (done: () => void) => {
@@ -353,7 +374,12 @@ function TitleInput({
       aria-label="Event title"
       placeholder="Name this Event"
       className="w-full bg-transparent p-0 text-[12.5px] outline-none placeholder:font-serif placeholder:text-foreground placeholder:italic"
-      onFocus={(focus) => focus.currentTarget.select()}
+      onFocus={(focus) => {
+        if (selectOnFocus) {
+          focus.currentTarget.select();
+        }
+      }}
+      onChange={(change) => onTyped?.(change.currentTarget.value)}
       onPointerDown={(pointer) => pointer.stopPropagation()}
       onKeyDown={(key) => {
         if (key.key === "Enter") {

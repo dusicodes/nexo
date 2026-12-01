@@ -49,14 +49,18 @@ export function Calendar() {
   const days = today === null ? null : shownDays(view, anchor ?? today);
   const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   // A new Event drawn on the grid, waiting for its title before it is saved.
-  const [draft, setDraft] = useState<EventTimes | null>(null);
+  const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const { drag, pressHours, pressEvent } = useEventDrag({
     onDraw: (times) => {
-      setDraft(times);
+      setDraft({ title: "", ...times });
       setRenamingId(DRAFT_ID);
     },
-    onReschedule: calendarEvents.reschedule,
+    // The new Event, moved before it is named, is not saved until it is.
+    onReschedule: (id, times) =>
+      id === DRAFT_ID
+        ? setDraft((current) => current && { ...current, ...times })
+        : calendarEvents.reschedule(id, times),
   });
 
   const stopRenaming = () => {
@@ -235,7 +239,7 @@ export function Calendar() {
                       day,
                       calendarEvents.events,
                       drag,
-                      draft && { title: "", ...draft },
+                      draft,
                     )}
                     hourPx={HOUR_PX}
                     heldId={heldId(drag)}
@@ -245,6 +249,9 @@ export function Calendar() {
                     onRename={(event) => setRenamingId(event.id)}
                     onStopRenaming={stopRenaming}
                     onTitle={saveTitle}
+                    onDraftTyped={(title) =>
+                      setDraft((current) => current && { ...current, title })
+                    }
                     onDelete={(event) => calendarEvents.remove(event.id)}
                   />
                 </div>
