@@ -186,8 +186,10 @@ fifteen minutes while open; a Subscription whose link failed shows its last copy
 quiet note. Its Events are read-only: timed ones sit in the hours at the browser's local
 time, split at midnight (`src/calendar/zones.ts`, tested) and laid out side by side with
 nexo's own, and all-day ones go in the day's top strip. Each Calendar has one of five
-colours, theme tokens (`--calendar-*`) washed under its Events; text contrast on the
-washes is tested. The shell and the Calendar view themselves have no automated
+colours, theme tokens (`--calendar-*`) washed under its Events, nexo's own included;
+text contrast on the washes is tested. Clicking a Calendar's dot in the list opens the
+five swatches to recolour it; nexo's own colour is kept in the settings store beside its
+on/off switch, starting clay. The shell and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -517,6 +519,11 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-01 - Calendar colour picker: clicking a Calendar's dot in the Calendar list
+  opens the five colour swatches, for every Calendar. nexo's own Calendar is no longer
+  fixed to clay; its colour is kept in `settings` (`calendar.nexo.colour`) like its
+  on/off switch, and its Events take the same `.calendar-wash` as Subscription Events
+  instead of the fixed `--event` fill. No migration. Updates section 12.
 - 2026-12-01 - Planned time on Tasks, and Tasks on the Calendar (issue #42, spec #39): the
   `tasks` table gains nullable `planned_start` and `planned_end` wall-clock text (D12,
   ADR-0002, migration `0003_planned_time`); the Tasks module gains `plan` and `between`,

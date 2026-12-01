@@ -118,6 +118,17 @@ describe("Calendars", () => {
     );
   });
 
+  it("recolours nexo's own Calendar and keeps the choice", async () => {
+    await calendars.recolour("nexo", "sea");
+    expect((await calendars.list())[0]).toEqual(expect.objectContaining({ id: "nexo", colour: "sea" }));
+
+    await calendars.recolour("nexo", "moss");
+    expect((await calendars.list())[0]).toEqual(expect.objectContaining({ id: "nexo", colour: "moss" }));
+    await expect(calendars.recolour("nexo", "pink" as never)).rejects.toBeInstanceOf(
+      calendars.UnknownCalendarColourError,
+    );
+  });
+
   it("switches Calendars, nexo's own included, off and on, and keeps the choice", async () => {
     const { id } = await calendars.subscribe({ url: HOLIDAYS, name: "Holidays", colour: "ochre" });
 
