@@ -337,4 +337,115 @@ describe("Tasks", () => {
     ]);
     expect(await tasks.today("2026-11-27")).toEqual([]);
   });
+
+  describe("Planned time", () => {
+    it("keeps the Planned time a Task is written with, and none when it has none", async () => {
+      await tasks.add("Write the report", "2026-12-01", { start: "14:00", end: "15:30" });
+      await tasks.add("Buy milk", "2026-12-01");
+
+      const today = await tasks.today("2026-12-01");
+
+      expect(today.map(({ title, plannedTime }) => [title, plannedTime])).toEqual([
+        ["Write the report", { start: "14:00", end: "15:30" }],
+        ["Buy milk", null],
+      ]);
+    });
+
+    it("refuses a Planned time that ends before it starts, or is not HH:MM, and saves nothing", async () => {
+      for (const time of [
+        { start: "15:00", end: "14:00" },
+        { start: "15:00", end: "15:00" },
+        { start: "9:00", end: "10:00" },
+      ]) {
+        await expect(tasks.add("Write the report", "2026-12-01", time)).rejects.toBeInstanceOf(
+          tasks.InvalidPlannedTimeError,
+        );
+      }
+
+      expect(await tasks.today("2026-12-01")).toEqual([]);
+    });
+
+    it("gives a Task a Planned time, moves it to another day and time, and clears it", async () => {
+      const task = await tasks.add("Write the report", "2026-12-01");
+
+      const timed = await tasks.plan(task.id, {
+        plannedDay: "2026-12-01",
+        plannedTime: { start: "09:00", end: "10:00" },
+      });
+      expect(timed).toMatchObject({
+        plannedDay: "2026-12-01",
+        plannedTime: { start: "09:00", end: "10:00" },
+      });
+
+      await tasks.plan(task.id, {
+        plannedDay: "2026-12-03",
+        plannedTime: { start: "16:00", end: "17:30" },
+      });
+      expect(await tasks.today("2026-12-01")).toEqual([]);
+      expect(await tasks.today("2026-12-03")).toEqual([
+        expect.objectContaining({
+          plannedDay: "2026-12-03",
+          plannedTime: { start: "16:00", end: "17:30" },
+        }),
+      ]);
+
+      await tasks.plan(task.id, { plannedDay: "2026-12-03", plannedTime: null });
+      expect(await tasks.today("2026-12-03")).toEqual([
+        expect.objectContaining({ plannedDay: "2026-12-03", plannedTime: null }),
+      ]);
+    });
+
+    it("lists the Tasks planned for a range of days, done ones included, for the Calendar", async () => {
+      await tasks.add("Sunday before", "2026-11-29");
+      await tasks.add("Monday report", "2026-11-30", { start: "09:00", end: "10:00" });
+      const done = await tasks.add("Monday milk", "2026-11-30");
+      await tasks.complete(done.id, "2026-12-01");
+      await tasks.add("Sunday's walk", "2026-12-06");
+      await tasks.add("Monday after", "2026-12-07");
+
+      const week = await tasks.between("2026-11-30", "2026-12-06");
+
+      expect(week.map(({ title, plannedDay, plannedTime, completedDay }) => [
+        title,
+        plannedDay,
+        plannedTime,
+        completedDay,
+      ])).toEqual([
+        ["Monday report", "2026-11-30", { start: "09:00", end: "10:00" }, null],
+        ["Monday milk", "2026-11-30", null, "2026-12-01"],
+        ["Sunday's walk", "2026-12-06", null, null],
+      ]);
+    });
+
+    it("brings a deleted Task back with its Planned time", async () => {
+      const task = await tasks.add("Write the report", "2026-12-01", { start: "14:00", end: "15:00" });
+
+      await tasks.restore(await tasks.delete(task.id));
+
+      expect(await tasks.today("2026-12-01")).toEqual([
+        expect.objectContaining({ id: task.id, plannedTime: { start: "14:00", end: "15:00" } }),
+      ]);
+    });
+
+    it("refuses to plan a Task that does not exist, or with a bad day or time", async () => {
+      const task = await tasks.add("Write the report", "2026-12-01");
+
+      await expect(
+        tasks.plan("no-such-task", { plannedDay: "2026-12-01", plannedTime: null }),
+      ).rejects.toBeInstanceOf(tasks.TaskNotFoundError);
+      await expect(
+        tasks.plan(task.id, { plannedDay: "1 December", plannedTime: null }),
+      ).rejects.toThrow();
+      await expect(
+        tasks.plan(task.id, {
+          plannedDay: "2026-12-02",
+          plannedTime: { start: "10:00", end: "09:00" },
+        }),
+      ).rejects.toBeInstanceOf(tasks.InvalidPlannedTimeError);
+
+      expect(await tasks.today("2026-12-01")).toEqual([
+        expect.objectContaining({ plannedDay: "2026-12-01", plannedTime: null }),
+      ]);
+    });
+  });
 });

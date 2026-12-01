@@ -10,8 +10,10 @@ import {
   toMinutes,
   type Placement,
 } from "@/calendar/times";
+import { moveTask, resizeTask, type Drop } from "@/calendar/task-times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
 import type { LocalDate } from "@/tasks/local-date";
+import type { TaskPlan, TodayTask } from "@/tasks/tasks";
 import { isSaving } from "./use-events";
 
 /**
@@ -19,11 +21,15 @@ import { isSaving } from "./use-events";
  * empty hours to make one and name it, drag it to move it (to another day
  * too), drag its bottom edge to change its length, double-click or Enter to
  * rename it, and × or Delete to delete it with Undo. Everything snaps to a
- * quarter hour.
+ * quarter hour. The same drag carries Tasks (issue #42, calendar-tasks.tsx):
+ * between a day's strip and its hours, across days, and by their bottom edge.
  */
 
 /** Marks a day's hours, so a drag can tell which day the pointer is over. */
 export const DAY_HOURS = "data-day-hours";
+
+/** Marks a day's top strip, where a Task dragged in loses its time. */
+export const DAY_STRIP = "data-day-strip";
 
 /** A pointer must travel this far before a press becomes a drag. */
 const DRAG_PX = 4;
@@ -37,20 +43,49 @@ export const DRAFT_ID = "draft";
 type Drag =
   | { kind: "create"; day: LocalDate; from: number; times: EventTimes }
   | { kind: "move"; event: CalendarEvent; grab: number; times: EventTimes }
-  | { kind: "resize"; event: CalendarEvent; times: EventTimes };
+  | { kind: "resize"; event: CalendarEvent; times: EventTimes }
+  | { kind: "move-task"; task: TodayTask; grab: number; plan: TaskPlan }
+  | { kind: "resize-task"; task: TodayTask; plan: TaskPlan };
+
+type EventDrag = Extract<Drag, { kind: "create" | "move" | "resize" }>;
+
+const isTaskDrag = (drag: Drag): drag is Extract<Drag, { task: TodayTask }> =>
+  drag.kind === "move-task" || drag.kind === "resize-task";
+
+const samePlan = (a: TaskPlan, b: TaskPlan) =>
+  a.plannedDay === b.plannedDay &&
+  a.plannedTime?.start === b.plannedTime?.start &&
+  a.plannedTime?.end === b.plannedTime?.end;
 
 const sameTimes = (a: EventTimes, b: EventTimes) =>
   a.day === b.day && a.start === b.start && a.end === b.end;
 
-/** The id of the Event a drag is holding, which floats above the rest. */
+/** The id of the Event or Task a drag is holding, which floats above the rest. */
 export const heldId = (drag: Drag | null): string | null =>
-  drag === null ? null : drag.kind === "create" ? DRAFT_ID : drag.event.id;
+  drag === null
+    ? null
+    : drag.kind === "create"
+      ? DRAFT_ID
+      : isTaskDrag(drag)
+        ? drag.task.id
+        : drag.event.id;
+
+/** Where a drag has taken each Task it holds, keyed by id, for the grid to draw. */
+export const heldTaskPlan = (drag: Drag | null): { id: string; plan: TaskPlan } | null =>
+  drag !== null && isTaskDrag(drag) ? { id: drag.task.id, plan: drag.plan } : null;
 
 type Pressed = { drag: Drag; x: number; y: number; moved: boolean };
 
-/** The day's hours under the pointer, and how many minutes into that day it is. */
-function pointAt(x: number, y: number): { day: LocalDate; minutes: number } | null {
+/**
+ * The day under the pointer: in its hours, how many minutes into the day it
+ * is; on its top strip, minutes is null.
+ */
+function pointAt(x: number, y: number): Drop | null {
   for (const element of document.elementsFromPoint(x, y)) {
+    const strip = element.getAttribute(DAY_STRIP);
+    if (strip !== null) {
+      return { day: strip, minutes: null };
+    }
     const day = element.getAttribute(DAY_HOURS);
     if (day !== null) {
       const top = element.getBoundingClientRect().top;
@@ -71,7 +106,7 @@ const clicked = (day: LocalDate, from: number): EventTimes => ({
 });
 
 /** Where a drag has taken an Event, or the new one being drawn. */
-function dragTo(drag: Drag, at: { day: LocalDate; minutes: number }): EventTimes {
+function dragTo(drag: EventDrag, at: { day: LocalDate; minutes: number }): EventTimes {
   if (drag.kind === "create") {
     // Drawn downwards from the press, or upwards above it.
     const pointed = snap(at.minutes);
@@ -99,6 +134,27 @@ function dragTo(drag: Drag, at: { day: LocalDate; minutes: number }): EventTimes
 }
 
 /**
+ * The drag with the pointer at `at`. Events and the one being drawn stay in
+ * the hours, so a strip leaves them where they were; a Task follows the
+ * pointer anywhere (moveTask), and resizing one changes only its end.
+ */
+function follow(drag: Drag, at: Drop): Drag {
+  if (drag.kind === "move-task") {
+    return { ...drag, plan: moveTask(drag.task, drag.grab, at) };
+  }
+  if (at.minutes === null) {
+    return drag;
+  }
+  if (drag.kind === "resize-task") {
+    const time = drag.task.plannedTime;
+    return time === null
+      ? drag
+      : { ...drag, plan: { plannedDay: drag.task.plannedDay, plannedTime: resizeTask(time, at.minutes) } };
+  }
+  return { ...drag, times: dragTo(drag, { day: at.day, minutes: at.minutes }) };
+}
+
+/**
  * The pointer side of drawing, moving and resizing Events. Presses start on
  * the hours or on an Event; the drag follows the pointer anywhere over the
  * shown days, and lands when the pointer is let go.
@@ -106,16 +162,19 @@ function dragTo(drag: Drag, at: { day: LocalDate; minutes: number }): EventTimes
 export function useEventDrag({
   onDraw,
   onReschedule,
+  onPlanTask,
 }: {
   /** A new Event has been drawn (or clicked) and needs a name. */
   onDraw: (times: EventTimes) => void;
   onReschedule: (id: string, times: EventTimes) => void;
+  /** A Task has been dragged to a new Planned day or time. */
+  onPlanTask: (id: string, plan: TaskPlan) => void;
 }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const pressed = useRef<Pressed | null>(null);
-  const handlers = useRef({ onDraw, onReschedule });
+  const handlers = useRef({ onDraw, onReschedule, onPlanTask });
   useEffect(() => {
-    handlers.current = { onDraw, onReschedule };
+    handlers.current = { onDraw, onReschedule, onPlanTask };
   });
 
   useEffect(() => {
@@ -130,7 +189,7 @@ export function useEventDrag({
       press.moved = true;
       const at = pointAt(event.clientX, event.clientY);
       if (at !== null) {
-        press.drag = { ...press.drag, times: dragTo(press.drag, at) };
+        press.drag = follow(press.drag, at);
       }
       setDrag(press.drag);
     };
@@ -144,6 +203,10 @@ export function useEventDrag({
       const { drag: done, moved } = press;
       if (done.kind === "create") {
         handlers.current.onDraw(done.times);
+      } else if (isTaskDrag(done)) {
+        if (moved && !samePlan(done.plan, done.task)) {
+          handlers.current.onPlanTask(done.task.id, done.plan);
+        }
       } else if (moved && !sameTimes(done.times, done.event)) {
         handlers.current.onReschedule(done.event.id, done.times);
       }
@@ -164,10 +227,13 @@ export function useEventDrag({
   }, []);
 
   const press = (event: React.PointerEvent, start: (at: { day: LocalDate; minutes: number }) => Drag) => {
-    const at = pointAt(event.clientX, event.clientY);
-    if (event.button !== 0 || at === null) {
+    const point = pointAt(event.clientX, event.clientY);
+    if (event.button !== 0 || point === null) {
       return;
     }
+    // A press on a strip counts as the top of the day, which only a Task
+    // taken from the strip starts from (and it ignores where).
+    const at = { day: point.day, minutes: point.minutes ?? 0 };
     pressed.current = { drag: start(at), x: event.clientX, y: event.clientY, moved: false };
   };
 
@@ -195,6 +261,25 @@ export function useEventDrag({
             },
       );
     },
+    /**
+     * A press on a Task, in the hours or on a strip: its bottom edge resizes
+     * it, anywhere else moves it. One from the strip is held by its top.
+     */
+    pressTask: (event: React.PointerEvent, task: TodayTask, edge: boolean) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const plan = { plannedDay: task.plannedDay, plannedTime: task.plannedTime };
+      press(event, (at) =>
+        edge
+          ? { kind: "resize-task", task, plan }
+          : {
+              kind: "move-task",
+              task,
+              grab: task.plannedTime === null ? 0 : at.minutes - toMinutes(task.plannedTime.start),
+              plan,
+            },
+      );
+    },
   };
 }
 
@@ -206,7 +291,9 @@ export function eventsOfDay(
   draft: (EventTimes & { title: string }) | null,
 ): CalendarEvent[] {
   const held = (event: CalendarEvent) =>
-    drag !== null && drag.kind !== "create" && drag.event.id === event.id ? drag.times : event;
+    drag !== null && (drag.kind === "move" || drag.kind === "resize") && drag.event.id === event.id
+      ? drag.times
+      : event;
   // The new Event, while it is drawn, or waiting for its name (and maybe being moved).
   const drawing: CalendarEvent | null =
     drag?.kind === "create"
@@ -234,7 +321,7 @@ export function DayEvents({
   onDelete,
 }: {
   events: CalendarEvent[];
-  /** Where each sits across the day, worked out with the day's other entries (sideBySide). */
+  /** Where each sits across the day, worked out with the day's other entries, timed Tasks included (sideBySide). */
   placed: Map<string, Placement>;
   hourPx: number;
   /** The Event being dragged, which floats above the rest. */
