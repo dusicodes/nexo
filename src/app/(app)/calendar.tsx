@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import {
+  addDays,
   rangeTitle,
   shownDays,
   step,
   type CalendarView,
 } from "@/calendar/days";
-import { NEXO_CALENDAR_ID } from "@/calendar/colours";
+import { dayAgenda, type AgendaEntry } from "@/calendar/agenda";
+import { NEXO_CALENDAR_ID, NEXO_COLOUR, type CalendarColour } from "@/calendar/colours";
 import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
@@ -21,6 +23,7 @@ import {
   useEventDrag,
 } from "./calendar-events";
 import { loadEvents } from "./calendar-actions";
+import { loadCalendars, loadSubscriptionEvents } from "./calendars-actions";
 import {
   AllDayEvents,
   CalendarList,
@@ -339,22 +342,38 @@ function StepButton({
 
 /**
  * The Calendar as a Panel: the Event on now or next today ("Next: Gym at
- * 10:00"), then the rest of today's.
+ * 10:00"), then the rest of today's, from every Calendar switched on, each
+ * with its Calendar's colour. It shows what is cached; only the Calendar
+ * itself fetches Subscriptions again.
  */
 export function CalendarSummary() {
   const today = useLocalDate();
   const now = useMinuteOfDay();
-  const [shown, setShown] = useState<{ day: LocalDate; events: CalendarEvent[] } | null>(null);
+  const [shown, setShown] = useState<{ day: LocalDate; agenda: AgendaEntry[]; colours: Map<string, CalendarColour> } | null>(null);
 
   useEffect(() => {
     if (today === null) {
       return;
     }
     let current = true;
-    loadEvents(today, today).then(
-      (events) => current && setShown({ day: today, events }),
-      () => current && setShown({ day: today, events: [] }),
-    );
+    const start = startOfLocalDate(today).toISOString();
+    const end = startOfLocalDate(addDays(today, 1)).toISOString();
+    // A part that fails to load leaves the rest of the Panel standing.
+    Promise.all([
+      loadEvents(today, today).catch(() => []),
+      loadCalendars().catch(() => []),
+      loadSubscriptionEvents(start, end, ownZone()).catch(() => []),
+    ]).then(([own, calendars, outside]) => {
+      if (!current) {
+        return;
+      }
+      const isShown = (id: string) => calendars.find((calendar) => calendar.id === id)?.shown ?? id === NEXO_CALENDAR_ID;
+      setShown({
+        day: today,
+        agenda: dayAgenda(today, own, outside, isShown, ownZone()),
+        colours: new Map(calendars.map((calendar) => [calendar.id, calendar.colour])),
+      });
+    });
     return () => {
       current = false;
     };
@@ -363,9 +382,9 @@ export function CalendarSummary() {
   if (today === null || now === null) {
     return null;
   }
-  const events = shown?.day === today ? shown.events : [];
+  const events = shown?.day === today ? shown.agenda : [];
   const upNext = nextUp(events, now);
-  // The rest of today's Events that are not over, by start as they loaded.
+  // The rest of today's Events that are not over, by start.
   const later = events.filter(
     (event) => event !== upNext?.event && toMinutes(event.end) > now,
   );
@@ -383,8 +402,13 @@ export function CalendarSummary() {
       {later.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1 text-sm">
           {later.slice(0, 4).map((event) => (
-            <li key={event.id} className="flex gap-2 truncate">
+            <li key={event.id} className="flex items-center gap-2 truncate">
               <span className="text-muted-foreground tabular-nums">{event.start}</span>
+              <span
+                aria-hidden="true"
+                data-calendar-colour={shown?.colours.get(event.calendarId) ?? NEXO_COLOUR}
+                className="size-[7px] shrink-0 rounded-full bg-(--calendar)"
+              />
               <span className="truncate">{event.title}</span>
             </li>
           ))}

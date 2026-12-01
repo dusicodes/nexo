@@ -169,7 +169,8 @@ times in `src/calendar/times.ts`, both tested. nexo's own Events (issue #41) are
 moved, resized, renamed and deleted with undo in the Calendar's hours
 (`src/app/(app)/calendar-events.tsx`, `use-events.ts`), changing on the page first and
 reloading from the server if a save fails, as Today does; the Calendar Panel names the
-Event on now or next today (nexo's own Events only). Subscriptions (issue #43) show
+Event on now or next today and lists the rest, from every Calendar switched on, each
+with its Calendar's colour (`src/calendar/agenda.ts`, tested). Subscriptions (issue #43) show
 beside them: a Calendar list under the heading switches each Calendar, nexo's own
 included, on or off and opens an editor to add, rename, recolour and remove
 Subscriptions (`calendar-subscriptions.tsx`, `use-calendars.ts`). Opening the Calendar
@@ -514,7 +515,8 @@ link); update section 13 for lasting decisions; write a short ADR in
   parses it and repeating Events are expanded per shown range into instants and days
   (D12). The Calendar gets a Calendar list (on/off, add, rename, recolour, remove),
   five Calendar colour tokens, read-only outside Events in the hours and the top strip,
-  and a quiet note when a refresh fails. Settles the provider cache lifecycle for
+  and a quiet note when a refresh fails; the Calendar Panel lists today's Events from
+  every Calendar switched on. Settles the provider cache lifecycle for
   Subscriptions. Updates sections 6, 7, 10, 12, 13 and 14.
 
 - 2026-11-28 - nexo's own Events (issue #41, spec #39): an `events` table and the Events
