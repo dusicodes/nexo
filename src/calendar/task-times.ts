@@ -5,13 +5,11 @@
  * browser can import it.
  */
 import type { LocalDate } from "@/tasks/local-date";
-import type { PlannedTime } from "@/tasks/planned-time";
+import type { PlannedTime, TaskPlan } from "@/tasks/planned-time";
 import { fromMinutes, MINUTES_PER_DAY, SNAP_MINUTES, snap, toMinutes } from "./times";
 
-type PlannedTask = { plannedDay: LocalDate; plannedTime: PlannedTime | null };
-
 /** A day's Tasks: those without a time for its strip, those with one for its hours. */
-export function placeTasks<T extends PlannedTask>(
+export function placeTasks<T extends TaskPlan>(
   tasks: T[],
   day: LocalDate,
 ): { strip: T[]; hours: (T & { plannedTime: PlannedTime })[] } {
@@ -37,7 +35,7 @@ export type Drop = { day: LocalDate; minutes: number | null };
  * keeps its length (an hour, coming from the strip), snapped to a quarter
  * hour and kept within the day. Either way its Planned day becomes that day.
  */
-export function moveTask(task: PlannedTask, grab: number, drop: Drop): PlannedTask {
+export function moveTask(task: TaskPlan, grab: number, drop: Drop): TaskPlan {
   if (drop.minutes === null) {
     return { plannedDay: drop.day, plannedTime: null };
   }

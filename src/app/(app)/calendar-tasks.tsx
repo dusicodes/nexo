@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { placeTasks } from "@/calendar/task-times";
 import { toMinutes, type Placement } from "@/calendar/times";
 import type { LocalDate } from "@/tasks/local-date";
-import type { PlannedTime } from "@/tasks/planned-time";
+import { writePlannedTime, type PlannedTime } from "@/tasks/planned-time";
 import type { TaskPlan, TodayTask } from "@/tasks/tasks";
 
 /**
@@ -137,7 +137,7 @@ export function DayTasks({
     const top = (toMinutes(start) / 60) * hourPx;
     const height = Math.max(((toMinutes(end) - toMinutes(start)) / 60) * hourPx, 18) - 2;
     const done = task.completedDay !== null;
-    const time = `${start}–${end}`;
+    const time = writePlannedTime(task.plannedTime);
     return (
       <div
         key={task.id}

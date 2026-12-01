@@ -4,7 +4,7 @@
  * Tasks module.
  */
 import type { LocalDate } from "./local-date";
-import type { PlannedTime } from "./planned-time";
+import type { PlannedTime, TaskPlan } from "./planned-time";
 
 type TaskDays = { plannedDay: LocalDate; completedDay: LocalDate | null };
 
@@ -21,32 +21,24 @@ export function isCarriedOver(task: TaskDays, today: LocalDate): boolean {
   return task.completedDay === null && task.plannedDay < today;
 }
 
-type TaskPlan = { plannedDay: LocalDate; plannedTime: PlannedTime | null };
-
 /**
- * The Planned time Today shows for `task`: none once it is a Carried-over
- * Task, since that time was on an earlier day. The Calendar still shows the
- * old slot on that day.
+ * The Planned time Today shows for `task`: none when it was planned for an
+ * earlier day (a Carried-over Task, or one carried over and then done
+ * today), since that time was on that day. The Calendar still shows it there.
  */
-export function timeOnToday(
-  task: TaskDays & { plannedTime: PlannedTime | null },
-  today: LocalDate,
-): PlannedTime | null {
-  return isCarriedOver(task, today) ? null : task.plannedTime;
+export function timeOnToday(task: TaskPlan, today: LocalDate): PlannedTime | null {
+  return task.plannedDay < today ? null : task.plannedTime;
 }
 
 /**
  * The Planned day and time a Task gets when it is given `time` on Today, or
- * has its time cleared (null). A time set there is a time today, so a
- * Carried-over Task given one moves to today. Clearing it on Today clears the
- * time Today shows; a Carried-over Task shows none, so its old slot stays.
+ * has its time cleared (null). A time set there is a time today, so a Task
+ * from an earlier day given one moves to today. Clearing it on Today clears
+ * the time Today shows; a Task from an earlier day shows none, so its old
+ * time stays on its own day.
  */
-export function planFromToday(
-  task: TaskDays & TaskPlan,
-  today: LocalDate,
-  time: PlannedTime | null,
-): TaskPlan {
-  if (!isCarriedOver(task, today)) {
+export function planFromToday(task: TaskPlan, today: LocalDate, time: PlannedTime | null): TaskPlan {
+  if (task.plannedDay >= today) {
     return { plannedDay: task.plannedDay, plannedTime: time };
   }
   return time === null

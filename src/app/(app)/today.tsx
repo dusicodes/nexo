@@ -951,7 +951,7 @@ function TimeControl({
         done ? "text-faint" : "text-muted-foreground",
         // "add a time" only shows where the owner is looking, like the delete icon.
         time === null &&
-          "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden",
+          "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100",
       )}
       onClick={() => {
         ended.current = false;

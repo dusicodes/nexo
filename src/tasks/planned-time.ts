@@ -11,9 +11,13 @@ import {
   toMinutes,
   type WallClockTime,
 } from "@/calendar/times";
+import type { LocalDate } from "./local-date";
 
 /** A Planned time: a start and a later end on the Task's Planned day. */
 export type PlannedTime = { start: WallClockTime; end: WallClockTime };
+
+/** When a Task is meant to be done: its Planned day, and its Planned time on it, if any. */
+export type TaskPlan = { plannedDay: LocalDate; plannedTime: PlannedTime | null };
 
 /** True when `value` is a Planned time: a span of wall-clock time within one day. */
 export function isPlannedTime(value: unknown): value is PlannedTime {

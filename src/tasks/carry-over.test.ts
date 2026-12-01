@@ -55,10 +55,22 @@ describe("Planned time on Today", () => {
     expect(timeOnToday(report, "2026-12-02")).toBeNull();
   });
 
-  it("keeps the time of a Task done today, even one planned for an earlier day", () => {
-    expect(timeOnToday({ ...report, completedDay: "2026-12-02" }, "2026-12-02")).toEqual({
-      start: "14:00",
-      end: "15:00",
+  // Carried over from 1 December, then done on the 2nd.
+  const doneNextDay = { ...report, completedDay: "2026-12-02" };
+
+  it("shows no stale time for a Task from an earlier day once it is done today", () => {
+    expect(timeOnToday(doneNextDay, "2026-12-02")).toBeNull();
+  });
+
+  it("keeps the time of a Task planned and done today", () => {
+    const doneSameDay = { ...report, completedDay: "2026-12-01" };
+    expect(timeOnToday(doneSameDay, "2026-12-01")).toEqual({ start: "14:00", end: "15:00" });
+  });
+
+  it("moves a Task from an earlier day, done today, to today when it is given a time there", () => {
+    expect(planFromToday(doneNextDay, "2026-12-02", { start: "09:00", end: "09:30" })).toEqual({
+      plannedDay: "2026-12-02",
+      plannedTime: { start: "09:00", end: "09:30" },
     });
   });
 
@@ -80,7 +92,7 @@ describe("Planned time on Today", () => {
     });
   });
 
-  it("leaves the old slot on its Planned day when a Carried-over Task's time is cleared", () => {
+  it("leaves the old time on its Planned day when a Carried-over Task's time is cleared", () => {
     // Today shows no time for it, so clearing changes nothing it can see.
     expect(planFromToday(report, "2026-12-03", null)).toEqual({
       plannedDay: "2026-12-01",

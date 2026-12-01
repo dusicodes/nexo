@@ -4,10 +4,10 @@ import { tasks } from "@/db/schema";
 import { isCarriedOver } from "./carry-over";
 import { normaliseDetails, tickChecklistItem, type ChecklistItemRef } from "./details";
 import { isLocalDate, type LocalDate } from "./local-date";
-import { isPlannedTime, type PlannedTime } from "./planned-time";
+import { isPlannedTime, type PlannedTime, type TaskPlan } from "./planned-time";
 
 export { NotAChecklistItemError, type ChecklistItemRef } from "./details";
-export type { PlannedTime } from "./planned-time";
+export type { PlannedTime, TaskPlan } from "./planned-time";
 
 /**
  * The Tasks module: the only code that reads or writes Tasks (GLOSSARY.md).
@@ -164,8 +164,6 @@ export async function between(from: LocalDate, to: LocalDate): Promise<TodayTask
   return rows.map(toTodayTask);
 }
 
-/** When a Task is meant to be done: its Planned day, and its Planned time on it, if any. */
-export type TaskPlan = Pick<TodayTask, "plannedDay" | "plannedTime">;
 
 /**
  * Sets when a Task is meant to be done: its Planned day and its Planned time
@@ -322,7 +320,10 @@ function checkSnapshot(snapshot: TaskSnapshot): TaskSnapshot {
     details,
     plannedDay,
     ...plannedTimeColumns(
-      plannedStart === null && plannedEnd === null ? null : { start: plannedStart, end: plannedEnd } as PlannedTime,
+      // A half-set pair is not a Planned time: "" fails the check.
+      plannedStart === null && plannedEnd === null
+        ? null
+        : { start: plannedStart ?? "", end: plannedEnd ?? "" },
     ),
     completedDay,
     createdAt,
