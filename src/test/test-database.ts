@@ -37,3 +37,11 @@ export async function clearEvents() {
   const { events } = await import("@/db/schema");
   await getDb().delete(events);
 }
+
+/** Removes every Subscription and the nexo Calendar's on/off switch, so a test starts with only nexo's own Calendar. Test setup only. */
+export async function clearCalendars() {
+  const { getDb } = await import("@/db/client");
+  const { settings, subscriptions } = await import("@/db/schema");
+  await getDb().delete(subscriptions);
+  await getDb().delete(settings);
+}

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { CALENDAR_COLOURS } from "@/calendar/colours";
 
 /**
  * The nexo palette (CODING_STANDARDS.md, "Design language") lives as theme
@@ -60,6 +61,21 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** How much of a Calendar's colour .calendar-wash lays over the ground, as in globals.css. */
+const CALENDAR_WASH = Number(css.match(/\.calendar-wash \{[^}]*var\(--calendar\) (\d+)%/)?.[1]) / 100;
+
+/** `share` of colour `a` over `b`, as color-mix(in srgb, a share, b) gives it. */
+function mix(a: string, b: string, share: number): string {
+  const channel = (hex: string, index: number) => parseInt(hex.slice(index, index + 2), 16);
+  return `#${[1, 3, 5]
+    .map((index) =>
+      Math.round(channel(a, index) * share + channel(b, index) * (1 - share))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
 function contrast(a: string, b: string): number {
   const [lighter, darker] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (lighter + 0.05) / (darker + 0.05);
@@ -83,6 +99,11 @@ describe("palette contrast", () => {
       expect(used).toEqual(expect.arrayContaining(["foreground", "muted-foreground", "faint"]));
       // An Event's title and times are set in foreground on its wash.
       expect(contrast(tokens.foreground, tokens.event), "--foreground on --event").toBeGreaterThanOrEqual(4.5);
+      // So are a Subscription Event's, on its Calendar colour washed over the ground (.calendar-wash).
+      for (const colour of CALENDAR_COLOURS) {
+        const wash = mix(tokens[`calendar-${colour}`], tokens.background, CALENDAR_WASH);
+        expect(contrast(tokens.foreground, wash), `--foreground on the ${colour} wash`).toBeGreaterThanOrEqual(4.5);
+      }
       for (const token of used) {
         const surface = SURFACE[token] ?? "background";
         expect(tokens[token], `--${token}`).toMatch(/^#[0-9a-f]{6}$/i);

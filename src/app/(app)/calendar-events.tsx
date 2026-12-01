@@ -321,7 +321,7 @@ export function DayEvents({
   onDelete,
 }: {
   events: CalendarEvent[];
-  /** Where each Event sits across the day, shared with the day's timed Tasks (sideBySide). */
+  /** Where each sits across the day, worked out with the day's other entries, timed Tasks included (sideBySide). */
   placed: Map<string, Placement>;
   hourPx: number;
   /** The Event being dragged, which floats above the rest. */

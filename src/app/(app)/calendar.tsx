@@ -3,11 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import {
+  addDays,
   rangeTitle,
   shownDays,
   step,
   type CalendarView,
 } from "@/calendar/days";
+import { dayAgenda, type AgendaEntry } from "@/calendar/agenda";
+import { NEXO_CALENDAR_ID, NEXO_COLOUR, type CalendarColour } from "@/calendar/colours";
 import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
@@ -22,9 +25,17 @@ import {
   useEventDrag,
 } from "./calendar-events";
 import { loadEvents } from "./calendar-actions";
+import { loadCalendars, loadSubscriptionEvents } from "./calendars-actions";
+import {
+  AllDayEvents,
+  CalendarList,
+  OutsideDayEvents,
+  outsideSpansOfDay,
+} from "./calendar-subscriptions";
 import { DayTasks, leavingStrip, StripTasks, tasksOfDay } from "./calendar-tasks";
 import { useLocalDate, useMinuteOfDay } from "./clock";
 import { UndoToast } from "./undo-toast";
+import { ownZone, useCalendars } from "./use-calendars";
 import { useEvents } from "./use-events";
 import { useCalendarTasks } from "./use-tasks";
 
@@ -40,7 +51,9 @@ const format = (day: LocalDate, options: Intl.DateTimeFormatOptions) =>
  * The Calendar as the Focus (GLOSSARY.md): Week or Day view of an hour grid,
  * with a strip on top of each day for what has no time, and nexo's own
  * Events (calendar-events.tsx) and Tasks (calendar-tasks.tsx) in the hours:
- * a Task with a Planned time in them, one without in the strip.
+ * a Task with a Planned time in them, one without in the strip. The
+ * Subscriptions' Events sit beside them (calendar-subscriptions.tsx), each
+ * Calendar switched on or off in the Calendar list.
  */
 export function Calendar() {
   const today = useLocalDate();
@@ -52,6 +65,8 @@ export function Calendar() {
   const scrolled = useRef(false);
   const days = today === null ? null : shownDays(view, anchor ?? today);
   const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
+  const calendars = useCalendars(days?.[0] ?? null, days?.[days.length - 1] ?? null);
+  const nexoShown = calendars.isShown(NEXO_CALENDAR_ID);
   const calendarTasks = useCalendarTasks(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
@@ -108,6 +123,7 @@ export function Calendar() {
   }
 
   const title = rangeTitle(days);
+  const zone = ownZone();
   const columns = {
     gridTemplateColumns: `44px repeat(${days.length}, minmax(0, 1fr))`,
   };
@@ -166,7 +182,9 @@ export function Calendar() {
         </div>
       </div>
 
-      <section aria-label={title} className="mt-9 overflow-x-auto pb-2">
+      <CalendarList calendars={calendars} />
+
+      <section aria-label={title} className="mt-7 overflow-x-auto pb-2">
         <div className={cn(view === "week" && "min-w-[600px]")}>
           <div className="grid" style={columns}>
             <div />
@@ -196,7 +214,7 @@ export function Calendar() {
               no time
             </div>
             {days.map((day) => (
-              // Tasks without a time sit here; all-day Events will too (#43).
+              // All-day Events from Subscriptions, then Tasks without a time.
               <div
                 key={day}
                 {...{ [DAY_STRIP]: day }}
@@ -206,6 +224,7 @@ export function Calendar() {
                   held?.plan.plannedDay === day && held.plan.plannedTime === null && "bg-muted",
                 )}
               >
+                <AllDayEvents day={day} calendars={calendars} />
                 <StripTasks
                   tasks={tasksOfDay(day, calendarTasks.tasks, held).strip}
                   leaving={leavingStrip(day, calendarTasks.tasks, held)}
@@ -234,21 +253,29 @@ export function Calendar() {
                 )}
               </div>
               {days.map((day) => {
-                const dayEvents = eventsOfDay(day, calendarEvents.events, drag, draft);
+                const own = nexoShown
+                  ? eventsOfDay(day, calendarEvents.events, drag, draft)
+                  : [];
+                const outside = outsideSpansOfDay(day, calendars.events, calendars.isShown, zone);
                 const timedTasks = tasksOfDay(day, calendarTasks.tasks, held).hours;
-                // Events and timed Tasks share the day's width where they overlap.
+                // Events, Subscription Events and timed Tasks share the day's width where they overlap.
                 const placed = sideBySide([
-                  ...dayEvents,
+                  ...own,
+                  ...outside,
                   ...timedTasks.map((task) => ({ id: task.id, ...task.plannedTime })),
                 ]);
                 return (
                   <div
                     key={day}
                     {...{ [DAY_HOURS]: day }}
-                    className="relative cursor-crosshair border-l border-border"
+                    className={cn(
+                      "relative border-l border-border",
+                      nexoShown && "cursor-crosshair",
+                    )}
                     onPointerDown={(pointer) => {
                       // Only a press on the empty hours draws; Events handle their own.
-                      if (pointer.target === pointer.currentTarget) {
+                      // With nexo's own Calendar switched off, a new Event would vanish, so none is drawn.
+                      if (nexoShown && pointer.target === pointer.currentTarget) {
                         pressHours(pointer);
                       }
                     }}
@@ -267,8 +294,15 @@ export function Calendar() {
                         <span className="absolute -top-[4.5px] -left-1 size-[7px] rounded-full bg-link" />
                       </div>
                     )}
+                    <OutsideDayEvents
+                      spans={outside}
+                      placed={placed}
+                      hourPx={HOUR_PX}
+                      calendars={calendars.calendars}
+                      isPast={isPast}
+                    />
                     <DayEvents
-                      events={dayEvents}
+                      events={own}
                       placed={placed}
                       hourPx={HOUR_PX}
                       heldId={heldId(drag)}
@@ -298,10 +332,13 @@ export function Calendar() {
         </div>
       </section>
 
-      {(calendarEvents.error ?? calendarTasks.error) !== null && (
-        <p role="alert" className="mt-4 font-serif text-sm text-muted-foreground italic">
-          {calendarEvents.error ?? calendarTasks.error}
-        </p>
+      {[calendarEvents.error, calendarTasks.error, calendars.error].map(
+        (error, index) =>
+          error !== null && (
+            <p key={index} role="alert" className="mt-4 font-serif text-sm text-muted-foreground italic">
+              {error}
+            </p>
+          ),
       )}
 
       <footer className="mt-auto flex flex-wrap justify-center gap-x-[22px] gap-y-1 pt-10 text-xs text-faint">
@@ -344,22 +381,38 @@ function StepButton({
 
 /**
  * The Calendar as a Panel: the Event on now or next today ("Next: Gym at
- * 10:00"), then the rest of today's.
+ * 10:00"), then the rest of today's, from every Calendar switched on, each
+ * with its Calendar's colour. It shows what is cached; only the Calendar
+ * itself fetches Subscriptions again.
  */
 export function CalendarSummary() {
   const today = useLocalDate();
   const now = useMinuteOfDay();
-  const [shown, setShown] = useState<{ day: LocalDate; events: CalendarEvent[] } | null>(null);
+  const [shown, setShown] = useState<{ day: LocalDate; agenda: AgendaEntry[]; colours: Map<string, CalendarColour> } | null>(null);
 
   useEffect(() => {
     if (today === null) {
       return;
     }
     let current = true;
-    loadEvents(today, today).then(
-      (events) => current && setShown({ day: today, events }),
-      () => current && setShown({ day: today, events: [] }),
-    );
+    const start = startOfLocalDate(today).toISOString();
+    const end = startOfLocalDate(addDays(today, 1)).toISOString();
+    // A part that fails to load leaves the rest of the Panel standing.
+    Promise.all([
+      loadEvents(today, today).catch(() => []),
+      loadCalendars().catch(() => []),
+      loadSubscriptionEvents(start, end, ownZone()).catch(() => []),
+    ]).then(([own, calendars, outside]) => {
+      if (!current) {
+        return;
+      }
+      const isShown = (id: string) => calendars.find((calendar) => calendar.id === id)?.shown ?? id === NEXO_CALENDAR_ID;
+      setShown({
+        day: today,
+        agenda: dayAgenda(today, own, outside, isShown, ownZone()),
+        colours: new Map(calendars.map((calendar) => [calendar.id, calendar.colour])),
+      });
+    });
     return () => {
       current = false;
     };
@@ -368,9 +421,9 @@ export function CalendarSummary() {
   if (today === null || now === null) {
     return null;
   }
-  const events = shown?.day === today ? shown.events : [];
+  const events = shown?.day === today ? shown.agenda : [];
   const upNext = nextUp(events, now);
-  // The rest of today's Events that are not over, by start as they loaded.
+  // The rest of today's Events that are not over, by start.
   const later = events.filter(
     (event) => event !== upNext?.event && toMinutes(event.end) > now,
   );
@@ -388,8 +441,13 @@ export function CalendarSummary() {
       {later.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1 text-sm">
           {later.slice(0, 4).map((event) => (
-            <li key={event.id} className="flex gap-2 truncate">
+            <li key={event.id} className="flex items-center gap-2 truncate">
               <span className="text-muted-foreground tabular-nums">{event.start}</span>
+              <span
+                aria-hidden="true"
+                data-calendar-colour={shown?.colours.get(event.calendarId) ?? NEXO_COLOUR}
+                className="size-[7px] shrink-0 rounded-full bg-(--calendar)"
+              />
               <span className="truncate">{event.title}</span>
             </li>
           ))}

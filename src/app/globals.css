@@ -83,6 +83,12 @@
   --panel-shadow: rgba(70, 52, 24, 0.16);
   /* An Event on nexo's own Calendar: a clay wash over the ground; its text is foreground. */
   --event: #e3cdbf;
+  /* Calendar colours (src/calendar/colours.ts): ink for a Calendar's dot; its Events wash it over the ground (.calendar-wash). */
+  --calendar-clay: #a8522f;
+  --calendar-moss: #4f7339;
+  --calendar-sea: #2f6f88;
+  --calendar-plum: #7c4a82;
+  --calendar-ochre: #8a6512;
   --card: #f4f0e8;
   --card-foreground: #24211c;
   --popover: #faf7f1;
@@ -128,6 +134,11 @@
   --sheet: rgba(235, 231, 223, 0.05);
   --panel-shadow: rgba(0, 0, 0, 0.42);
   --event: #44342c;
+  --calendar-clay: #d69072;
+  --calendar-moss: #98b585;
+  --calendar-sea: #7eaec2;
+  --calendar-plum: #bb93bf;
+  --calendar-ochre: #d9b766;
   --card: #22211e;
   --card-foreground: #ebe7df;
   --popover: #22211e;
@@ -169,6 +180,20 @@
   html {
     @apply font-sans;
   }
+}
+
+/*
+ * A Calendar's colour, set on an element with data-calendar-colour: --calendar
+ * is its ink (dots, swatches), and .calendar-wash lays it thinly over the
+ * ground for its Events, whose text stays foreground.
+ */
+[data-calendar-colour="clay"] { --calendar: var(--calendar-clay); }
+[data-calendar-colour="moss"] { --calendar: var(--calendar-moss); }
+[data-calendar-colour="sea"] { --calendar: var(--calendar-sea); }
+[data-calendar-colour="plum"] { --calendar: var(--calendar-plum); }
+[data-calendar-colour="ochre"] { --calendar: var(--calendar-ochre); }
+.calendar-wash {
+  background-color: color-mix(in srgb, var(--calendar) 24%, var(--background));
 }
 
 @keyframes fade-in-up {
