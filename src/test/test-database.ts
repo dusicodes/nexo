@@ -30,3 +30,10 @@ export async function clearTasks() {
   const { tasks } = await import("@/db/schema");
   await getDb().delete(tasks);
 }
+
+/** Removes every Event, so a test starts from an empty Calendar. Test setup only. */
+export async function clearEvents() {
+  const { getDb } = await import("@/db/client");
+  const { events } = await import("@/db/schema");
+  await getDb().delete(events);
+}

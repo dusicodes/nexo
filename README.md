@@ -197,7 +197,9 @@ progress: after signing in, the home page is **Today**, where you write, edit an
 delete the day's Tasks, add Details under them with Checklist items you can tick, and
 tick Tasks done. Open Tasks from earlier days carry over onto Today (see `GLOSSARY.md`
 for the terms). Today opens as the Focus with the Calendar as a Panel beside it; click
-the Panel to open the Calendar's Week and Day views (Events arrive with #41).
+the Panel to open the Calendar's Week and Day views, where you draw your own Events
+across the hours, drag them to move or resize them, rename them and delete them with
+undo; the Calendar Panel names the next one today.
 
 ### Requirements
 

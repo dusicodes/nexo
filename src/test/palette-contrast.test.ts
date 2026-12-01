@@ -81,6 +81,8 @@ describe("palette contrast", () => {
 
       // The scan finds the palette's own text colours; if it finds none, it is broken.
       expect(used).toEqual(expect.arrayContaining(["foreground", "muted-foreground", "faint"]));
+      // An Event's title and times are set in foreground on its wash.
+      expect(contrast(tokens.foreground, tokens.event), "--foreground on --event").toBeGreaterThanOrEqual(4.5);
       for (const token of used) {
         const surface = SURFACE[token] ?? "background";
         expect(tokens[token], `--${token}`).toMatch(/^#[0-9a-f]{6}$/i);
