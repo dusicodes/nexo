@@ -20,7 +20,7 @@ function checkText(value: unknown, what: string): asserts value is string {
   }
 }
 
-export async function loadCalendars(): Promise<calendars.Calendar[]> {
+export async function loadCalendars(): Promise<calendars.OwnerCalendar[]> {
   await requireSession();
   return calendars.list();
 }
@@ -75,7 +75,7 @@ export async function removeSubscription(id: string): Promise<void> {
 }
 
 /** Fetches the Subscriptions not tried in the last few minutes; returns the Calendars as they now stand. */
-export async function refreshSubscriptions(): Promise<calendars.Calendar[]> {
+export async function refreshSubscriptions(): Promise<calendars.OwnerCalendar[]> {
   await requireSession();
   await calendars.refresh({ staleAfterMs: REFRESH_AFTER_MS });
   return calendars.list();

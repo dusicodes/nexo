@@ -8,6 +8,7 @@ import {
   step,
   type CalendarView,
 } from "@/calendar/days";
+import { NEXO_CALENDAR_ID } from "@/calendar/colours";
 import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
@@ -57,7 +58,7 @@ export function Calendar() {
   const days = today === null ? null : shownDays(view, anchor ?? today);
   const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const calendars = useCalendars(days?.[0] ?? null, days?.[days.length - 1] ?? null);
-  const nexoShown = calendars.isShown("nexo");
+  const nexoShown = calendars.isShown(NEXO_CALENDAR_ID);
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -291,9 +292,9 @@ export function Calendar() {
       </section>
 
       {[calendarEvents.error, calendars.error].map(
-        (error) =>
+        (error, index) =>
           error !== null && (
-            <p key={error} role="alert" className="mt-4 font-serif text-sm text-muted-foreground italic">
+            <p key={index} role="alert" className="mt-4 font-serif text-sm text-muted-foreground italic">
               {error}
             </p>
           ),

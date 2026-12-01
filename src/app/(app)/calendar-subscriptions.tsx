@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { cn } from "cn";
-import { CALENDAR_COLOURS, nextColour, type CalendarColour } from "@/calendar/colours";
+import { CALENDAR_COLOURS, NEXO_COLOUR, nextColour, type CalendarColour } from "@/calendar/colours";
 import { toMinutes, type Placement, type WallClockTime } from "@/calendar/times";
 import { spansOnDays } from "@/calendar/zones";
-import type { Calendar, SubscriptionCalendar, SubscriptionEvent } from "@/calendars/calendars";
+import type { OwnerCalendar, SubscriptionCalendar, SubscriptionEvent } from "@/calendars/calendars";
 import type { LocalDate } from "@/tasks/local-date";
-import type { useCalendars } from "./use-calendars";
+import type { SubscribeProblem, useCalendars } from "./use-calendars";
 
 /**
  * Subscriptions on the Calendar (issue #43): the Calendar list that switches
@@ -49,13 +49,15 @@ export function outsideSpansOfDay(
   );
 }
 
-const SOURCE: Record<Calendar["kind"], string> = { nexo: "your own", subscription: "calendar link" };
+const SOURCE: Record<OwnerCalendar["kind"], string> = { nexo: "your own", subscription: "calendar link" };
 
-const colourOf = (calendars: Calendar[] | null, id: string): CalendarColour =>
-  calendars?.find((calendar) => calendar.id === id)?.colour ?? "clay";
+const calendarOf = (calendars: OwnerCalendar[] | null, id: string) =>
+  calendars?.find((calendar) => calendar.id === id);
 
-const nameOf = (calendars: Calendar[] | null, id: string) =>
-  calendars?.find((calendar) => calendar.id === id)?.name ?? "";
+const colourOf = (calendars: OwnerCalendar[] | null, id: string): CalendarColour =>
+  calendarOf(calendars, id)?.colour ?? NEXO_COLOUR;
+
+const nameOf = (calendars: OwnerCalendar[] | null, id: string) => calendarOf(calendars, id)?.name ?? "";
 
 /** The shown Subscriptions' all-day Events on `day`, for its top strip. */
 export function AllDayEvents({
@@ -99,7 +101,7 @@ export function OutsideDayEvents({
   spans: OutsideSpan[];
   placed: Map<string, Placement>;
   hourPx: number;
-  calendars: Calendar[] | null;
+  calendars: OwnerCalendar[] | null;
   isPast: (span: OutsideSpan) => boolean;
 }) {
   return spans.map((span) => {
@@ -216,7 +218,7 @@ function staleNote(calendar: SubscriptionCalendar): string {
   return `Couldn't reach ${calendar.name}; showing it as it was at ${when}.`;
 }
 
-const FAILURE: Record<string, string> = {
+const FAILURE: Record<SubscribeProblem, string> = {
   "not-a-link": "That isn't a web link. Paste one starting with https:// or webcal://.",
   unreachable: "Couldn't reach that link. Check it, or try again in a moment.",
   "not-a-calendar": "That link doesn't give a calendar. Look for an iCal or .ics link.",
@@ -271,6 +273,8 @@ function Subscriptions({
             onChoose={(chosen) => calendars.recolour(subscription.id, chosen)}
           />
           <input
+            // Remounts with the name the list now holds, after a rename or a reload.
+            key={subscription.name}
             aria-label={`Name of ${subscription.name}`}
             defaultValue={subscription.name}
             className={cn(fieldClass, "w-44")}

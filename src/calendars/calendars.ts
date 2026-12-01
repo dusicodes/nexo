@@ -3,7 +3,7 @@ import { getDb } from "@/db/client";
 import { settings, subscriptions } from "@/db/schema";
 import {
   isCalendarColour,
-  nextColour,
+  NEXO_CALENDAR_ID,
   NEXO_COLOUR,
   type CalendarColour,
 } from "@/calendar/colours";
@@ -25,8 +25,7 @@ import {
  * instants or days (D12, ADR-0002).
  */
 
-/** The id of nexo's own Calendar, the default one, which is always there. */
-export const NEXO_CALENDAR_ID = "nexo";
+export { NEXO_CALENDAR_ID };
 
 export type NexoCalendar = {
   kind: "nexo";
@@ -49,7 +48,8 @@ export type SubscriptionCalendar = {
   failing: boolean;
 };
 
-export type Calendar = NexoCalendar | SubscriptionCalendar;
+/** A Calendar (GLOSSARY.md): nexo's own, or a Subscription. */
+export type OwnerCalendar = NexoCalendar | SubscriptionCalendar;
 
 /** An Event from a Subscription, with the Calendar it belongs to. */
 export type SubscriptionEvent = OutsideEvent & { calendarId: string };
@@ -89,7 +89,7 @@ export class UnknownCalendarColourError extends Error {
   }
 }
 
-/** Thrown when an id names no Calendar that can be changed this way. */
+/** Thrown when an id names no Subscription. */
 export class CalendarNotFoundError extends Error {
   constructor(id: string) {
     super(`No Subscription with id ${id}.`);
@@ -124,7 +124,7 @@ async function subscriptionRows(): Promise<SubscriptionRow[]> {
 }
 
 /** Every Calendar: nexo's own first, then the Subscriptions in the order they were added. */
-export async function list(): Promise<Calendar[]> {
+export async function list(): Promise<OwnerCalendar[]> {
   const nexo: NexoCalendar = {
     kind: "nexo",
     id: NEXO_CALENDAR_ID,
@@ -135,28 +135,30 @@ export async function list(): Promise<Calendar[]> {
   return [nexo, ...(await subscriptionRows()).map(toCalendar)];
 }
 
+const trimmed = (text: unknown) => (typeof text === "string" ? text.trim() : "");
+
 /** A pasted link as it will be fetched: trimmed, with webcal:// read as https://. */
 function cleanUrl(url: string): string {
-  const trimmed = typeof url === "string" ? url.trim() : "";
-  const fetched = trimmed.replace(/^webcals?:\/\//i, "https://");
+  const pasted = trimmed(url);
+  const fetched = pasted.replace(/^webcals?:\/\//i, "https://");
   let parsed: URL;
   try {
     parsed = new URL(fetched);
   } catch {
-    throw new InvalidSubscriptionUrlError(trimmed);
+    throw new InvalidSubscriptionUrlError(pasted);
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new InvalidSubscriptionUrlError(trimmed);
+    throw new InvalidSubscriptionUrlError(pasted);
   }
   return parsed.toString();
 }
 
 function cleanName(name: string): string {
-  const trimmed = typeof name === "string" ? name.trim() : "";
-  if (trimmed === "") {
+  const cleaned = trimmed(name);
+  if (cleaned === "") {
     throw new BlankCalendarNameError();
   }
-  return trimmed;
+  return cleaned;
 }
 
 function checkColour(colour: unknown): CalendarColour {
@@ -182,15 +184,9 @@ async function fetchCalendar(url: string): Promise<{ text: string; calendar: Par
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
-    if (Number(response.headers.get("content-length") ?? 0) > MAX_CALENDAR_BYTES) {
-      throw new Error("too large");
-    }
-    text = await response.text();
+    text = await readCapped(response);
   } catch (error) {
     throw new SubscriptionFetchError("unreachable", error instanceof Error ? error.message : String(error));
-  }
-  if (text.length > MAX_CALENDAR_BYTES) {
-    throw new SubscriptionFetchError("unreachable", "too large");
   }
   try {
     return { text, calendar: parseCalendar(text) };
@@ -202,34 +198,54 @@ async function fetchCalendar(url: string): Promise<{ text: string; calendar: Par
   }
 }
 
+/** A response's text, refused once it passes MAX_CALENDAR_BYTES, however it is sent. */
+async function readCapped(response: Response): Promise<string> {
+  if (Number(response.headers.get("content-length") ?? 0) > MAX_CALENDAR_BYTES) {
+    throw new Error("too large");
+  }
+  if (response.body === null) {
+    return "";
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    size += chunk.value.byteLength;
+    if (size > MAX_CALENDAR_BYTES) {
+      await reader.cancel();
+      throw new Error("too large");
+    }
+    chunks.push(chunk.value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 // Parsing is the slow part of reading Events, so each Subscription's copy is
 // parsed once per fetch. Keyed by id; a new fetch replaces the entry.
 const parsed = new Map<string, { fetchedAt: number; calendar: ParsedCalendar }>();
 
+const remember = (id: string, fetchedAt: Date, calendar: ParsedCalendar) =>
+  parsed.set(id, { fetchedAt: fetchedAt.getTime(), calendar });
+
 /**
  * Adds a Subscription from a pasted link. The link is fetched first, so a
  * link that does not give a calendar is refused and nothing is saved. A
- * blank name takes the name the calendar gives itself, or the link's host; a
- * missing colour takes the first one no Calendar has yet.
+ * blank name takes the name the calendar gives itself, or the link's host.
  */
 export async function subscribe(input: {
   url: string;
-  name?: string;
-  colour?: CalendarColour;
+  name: string;
+  colour: CalendarColour;
 }): Promise<SubscriptionCalendar> {
   const url = cleanUrl(input.url);
-  const colour =
-    input.colour === undefined
-      ? nextColour((await list()).map((calendar) => calendar.colour))
-      : checkColour(input.colour);
+  const colour = checkColour(input.colour);
   const { text, calendar } = await fetchCalendar(url);
-  const typed = typeof input.name === "string" ? input.name.trim() : "";
-  const name = typed || calendar.name || new URL(url).hostname;
+  const name = trimmed(input.name) || calendar.name || new URL(url).hostname;
   const [row] = await getDb()
     .insert(subscriptions)
     .values({ name, url, colour, ics: text, fetchedAt: new Date() })
     .returning();
-  parsed.set(row.id, { fetchedAt: row.fetchedAt!.getTime(), calendar });
+  remember(row.id, row.fetchedAt!, calendar);
   return toCalendar(row);
 }
 
@@ -298,10 +314,11 @@ export async function refresh({ staleAfterMs = 0 }: { staleAfterMs?: number } = 
           .update(subscriptions)
           .set({ ics: text, fetchedAt, failedAt: null })
           .where(eq(subscriptions.id, row.id));
-        parsed.set(row.id, { fetchedAt: fetchedAt.getTime(), calendar });
+        remember(row.id, fetchedAt, calendar);
       } catch (error) {
+        // Whatever went wrong, the cached copy stays and the other Subscriptions still refresh.
         if (!(error instanceof SubscriptionFetchError)) {
-          throw error;
+          console.error(`Couldn't refresh Subscription ${row.id}:`, error);
         }
         await getDb()
           .update(subscriptions)
@@ -331,14 +348,19 @@ export async function eventsBetween(
       return [];
     }
     let cached = parsed.get(row.id);
-    if (cached === undefined || cached.fetchedAt !== row.fetchedAt.getTime()) {
-      cached = { fetchedAt: row.fetchedAt.getTime(), calendar: parseCalendar(row.ics) };
-      parsed.set(row.id, cached);
+    try {
+      if (cached === undefined || cached.fetchedAt !== row.fetchedAt.getTime()) {
+        cached = remember(row.id, row.fetchedAt, parseCalendar(row.ics)).get(row.id)!;
+      }
+      return expand(cached.calendar, from, to, floatingZone).map((event) => ({
+        ...event,
+        id: `${row.id}:${event.id}`,
+        calendarId: row.id,
+      }));
+    } catch (error) {
+      // One copy that cannot be read hides its own Events, not every Subscription's.
+      console.error(`Couldn't read the cached copy of Subscription ${row.id}:`, error);
+      return [];
     }
-    return expand(cached.calendar, from, to, floatingZone).map((event) => ({
-      ...event,
-      id: `${row.id}:${event.id}`,
-      calendarId: row.id,
-    }));
   });
 }

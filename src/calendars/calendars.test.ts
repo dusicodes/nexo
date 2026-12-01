@@ -72,33 +72,33 @@ describe("Calendars", () => {
     expect(events.every((event) => event.calendarId === added.id)).toBe(true);
   });
 
-  it("names a Subscription after the calendar, or its link, and colours it apart, when not told", async () => {
-    const holidays = await calendars.subscribe({ url: HOLIDAYS });
-    const timetable = await calendars.subscribe({ url: TIMETABLE });
+  it("names a Subscription after the calendar, or its link, when not told", async () => {
+    const holidays = await calendars.subscribe({ url: HOLIDAYS, name: " ", colour: "moss" });
+    const timetable = await calendars.subscribe({ url: TIMETABLE, name: "", colour: "sea" });
 
-    expect([holidays.name, holidays.colour]).toEqual(["UK holidays", "moss"]);
-    expect([timetable.name, timetable.colour]).toEqual(["example.test", "sea"]);
+    expect(holidays.name).toBe("UK holidays");
+    expect(timetable.name).toBe("example.test");
   });
 
   it("reads a webcal:// link as https://", async () => {
-    const added = await calendars.subscribe({ url: "webcal://example.test/holidays.ics" });
+    const added = await calendars.subscribe({ url: "webcal://example.test/holidays.ics", name: "", colour: "moss" });
 
     expect(added.url).toBe(HOLIDAYS);
     expect(web.fetched).toEqual([HOLIDAYS]);
   });
 
   it("refuses a link that is not a web address, or does not give a calendar, saving nothing", async () => {
-    await expect(calendars.subscribe({ url: "file:///etc/passwd" })).rejects.toBeInstanceOf(
+    await expect(calendars.subscribe({ url: "file:///etc/passwd", name: "", colour: "moss" })).rejects.toBeInstanceOf(
       calendars.InvalidSubscriptionUrlError,
     );
-    await expect(calendars.subscribe({ url: "not a link" })).rejects.toBeInstanceOf(
+    await expect(calendars.subscribe({ url: "not a link", name: "", colour: "moss" })).rejects.toBeInstanceOf(
       calendars.InvalidSubscriptionUrlError,
     );
-    await expect(calendars.subscribe({ url: "https://example.test/missing.ics" })).rejects.toMatchObject({
+    await expect(calendars.subscribe({ url: "https://example.test/missing.ics", name: "", colour: "moss" })).rejects.toMatchObject({
       reason: "unreachable",
     });
     web.pages["https://example.test/page"] = "<html>Hello</html>";
-    await expect(calendars.subscribe({ url: "https://example.test/page" })).rejects.toMatchObject({
+    await expect(calendars.subscribe({ url: "https://example.test/page", name: "", colour: "moss" })).rejects.toMatchObject({
       reason: "not-a-calendar",
     });
 
@@ -106,7 +106,7 @@ describe("Calendars", () => {
   });
 
   it("renames and recolours a Subscription", async () => {
-    const { id } = await calendars.subscribe({ url: HOLIDAYS });
+    const { id } = await calendars.subscribe({ url: HOLIDAYS, name: "Holidays", colour: "ochre" });
 
     await calendars.rename(id, "  Bank holidays ");
     await calendars.recolour(id, "plum");
@@ -119,7 +119,7 @@ describe("Calendars", () => {
   });
 
   it("switches Calendars, nexo's own included, off and on, and keeps the choice", async () => {
-    const { id } = await calendars.subscribe({ url: HOLIDAYS });
+    const { id } = await calendars.subscribe({ url: HOLIDAYS, name: "Holidays", colour: "ochre" });
 
     await calendars.setShown("nexo", false);
     await calendars.setShown(id, false);
@@ -130,7 +130,7 @@ describe("Calendars", () => {
   });
 
   it("removes a Subscription and its Events", async () => {
-    const { id } = await calendars.subscribe({ url: HOLIDAYS });
+    const { id } = await calendars.subscribe({ url: HOLIDAYS, name: "Holidays", colour: "ochre" });
 
     await calendars.unsubscribe(id);
 
@@ -140,7 +140,7 @@ describe("Calendars", () => {
   });
 
   it("refreshes a Subscription with what its link gives now", async () => {
-    await calendars.subscribe({ url: HOLIDAYS });
+    await calendars.subscribe({ url: HOLIDAYS, name: "Holidays", colour: "ochre" });
     web.pages[HOLIDAYS] = fixture("holidays.ics").replace("SUMMARY:Boxing Day", "SUMMARY:St Stephen's Day");
 
     await calendars.refresh();
@@ -150,7 +150,7 @@ describe("Calendars", () => {
   });
 
   it("keeps the last copy when a refresh fails, and says so until one works", async () => {
-    await calendars.subscribe({ url: HOLIDAYS });
+    await calendars.subscribe({ url: HOLIDAYS, name: "Holidays", colour: "ochre" });
     web.down.add(HOLIDAYS);
 
     await calendars.refresh();
@@ -163,8 +163,41 @@ describe("Calendars", () => {
     expect((await calendars.list())[1]).toEqual(expect.objectContaining({ failing: false }));
   });
 
+  it("refuses a calendar larger than any real one, however it is sent", async () => {
+    const huge = new ReadableStream({
+      start(controller) {
+        const chunk = new TextEncoder().encode("X".repeat(1024 * 1024));
+        for (let index = 0; index < 11; index++) {
+          controller.enqueue(chunk);
+        }
+        controller.close();
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(huge)));
+
+    await expect(calendars.subscribe({ url: HOLIDAYS, name: "", colour: "moss" })).rejects.toMatchObject({
+      reason: "unreachable",
+    });
+  });
+
+  it("still shows the other Subscriptions when one cached copy cannot be read", async () => {
+    const broken = await calendars.subscribe({ url: TIMETABLE, name: "Timetable", colour: "sea" });
+    await calendars.subscribe({ url: HOLIDAYS, name: "Holidays", colour: "ochre" });
+    const { getDb } = await import("@/db/client");
+    const { subscriptions } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    await getDb()
+      .update(subscriptions)
+      .set({ ics: "garbage", fetchedAt: new Date(Date.now() + 1000) })
+      .where(eq(subscriptions.id, broken.id));
+
+    const events = await calendars.eventsBetween(...christmasWeek, "Europe/London");
+
+    expect(events.map((event) => event.title).sort()).toEqual(["Boxing Day", "Christmas Day", "Winter break"]);
+  });
+
   it("refreshes only Subscriptions not tried lately, when asked to", async () => {
-    await calendars.subscribe({ url: HOLIDAYS });
+    await calendars.subscribe({ url: HOLIDAYS, name: "Holidays", colour: "ochre" });
     web.fetched.length = 0;
 
     await calendars.refresh({ staleAfterMs: 60_000 });

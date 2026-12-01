@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { addDays } from "@/calendar/days";
 import type { CalendarColour } from "@/calendar/colours";
-import type { Calendar, SubscriptionEvent } from "@/calendars/calendars";
+import type { OwnerCalendar, SubscriptionEvent } from "@/calendars/calendars";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
   addSubscription,
@@ -16,6 +16,9 @@ import {
   showCalendar,
   type SubscribeFailure,
 } from "./calendars-actions";
+
+/** Why a link was not added: the server's reason, or "failed" when the call itself failed. */
+export type SubscribeProblem = SubscribeFailure | "failed";
 
 /** While the Calendar is open, Subscriptions are fetched again this often. */
 const REFRESH_MS = 15 * 60_000;
@@ -31,7 +34,7 @@ export const ownZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
  * save fails the list is reloaded from the server.
  */
 export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
-  const [calendars, setCalendars] = useState<Calendar[] | null>(null);
+  const [calendars, setCalendars] = useState<OwnerCalendar[] | null>(null);
   const [events, setEvents] = useState<SubscriptionEvent[]>([]);
   const [fetches, setFetches] = useState(0);
   const [reloads, setReloads] = useState(0);
@@ -55,7 +58,17 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
       refreshSubscriptions().then(
         (refreshed) => {
           if (current) {
-            setCalendars(refreshed);
+            // Only what the fetch changed: a switch, name or colour still being saved stays as shown.
+            setCalendars((shown) =>
+              shown === null
+                ? refreshed
+                : shown.map((calendar) => {
+                    const fetched = refreshed.find((other) => other.id === calendar.id);
+                    return calendar.kind === "subscription" && fetched?.kind === "subscription"
+                      ? { ...calendar, fetchedAt: fetched.fetchedAt, failing: fetched.failing }
+                      : calendar;
+                  }),
+            );
             setFetches((count) => count + 1);
           }
         },
@@ -86,9 +99,9 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     };
   }, [from, to, fetches]);
 
-  const change = (id: string, changed: Partial<Calendar>) =>
+  const change = (id: string, changed: Partial<OwnerCalendar>) =>
     setCalendars((shown) =>
-      shown && shown.map((calendar) => (calendar.id === id ? ({ ...calendar, ...changed } as Calendar) : calendar)),
+      shown && shown.map((calendar) => (calendar.id === id ? ({ ...calendar, ...changed } as OwnerCalendar) : calendar)),
     );
 
   const failed = (message: string) => () => {
@@ -131,7 +144,7 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
       url: string;
       name: string;
       colour: CalendarColour;
-    }): Promise<SubscribeFailure | "failed" | null> => {
+    }): Promise<SubscribeProblem | null> => {
       setError(null);
       try {
         const result = await addSubscription(input);

@@ -135,3 +135,30 @@ describe("repeating Events", () => {
     ]);
   });
 });
+
+describe("times given in UTC against a zoned start (as Google writes them)", () => {
+  const seminars = (from: string, to: string) =>
+    timed(between("google.ics", from, to)).filter(([title]) => title.startsWith("Seminar"));
+
+  it("keep the last occurrence an UNTIL in UTC names", () => {
+    expect(seminars("2026-11-23T00:00:00Z", "2026-11-28T00:00:00Z")).toEqual([
+      ["Seminar", "2026-11-24T08:00:00.000Z", "2026-11-24T09:00:00.000Z"],
+    ]);
+  });
+
+  it("skip an EXDATE in UTC", () => {
+    expect(seminars("2026-11-09T00:00:00Z", "2026-11-14T00:00:00Z")).toEqual([]);
+  });
+
+  it("move an occurrence a RECURRENCE-ID in UTC names, leaving no copy behind", () => {
+    expect(seminars("2026-11-16T00:00:00Z", "2026-11-21T00:00:00Z")).toEqual([
+      ["Seminar (afternoon)", "2026-11-17T14:00:00.000Z", "2026-11-17T15:00:00.000Z"],
+    ]);
+  });
+
+  it("read an end in a zone of its own", () => {
+    const flights = timed(between("google.ics", "2026-11-05T00:00:00Z", "2026-11-06T00:00:00Z"));
+    // 10:00 in Berlin (UTC+1) to 13:00 in New York (UTC-5).
+    expect(flights).toEqual([["Flight to New York", "2026-11-05T09:00:00.000Z", "2026-11-05T18:00:00.000Z"]]);
+  });
+});

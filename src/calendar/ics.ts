@@ -69,6 +69,9 @@ export function parseCalendar(text: string): ParsedCalendar {
   for (const component of calendar.getAllSubcomponents("vtimezone")) {
     const zone = new ICAL.Timezone(component);
     zones.set(zone.tzid, zone);
+    // ical.js looks zones up here while it expands repeats, to compare a zoned
+    // start with an UNTIL, EXDATE or RECURRENCE-ID given in UTC.
+    ICAL.TimezoneService.register(zone);
   }
 
   // Changed occurrences are VEVENTs of their own with the master's UID and a
@@ -87,6 +90,12 @@ export function parseCalendar(text: string): ParsedCalendar {
       if (master === undefined) {
         events.push(event);
       } else {
+        // ical.js matches a changed occurrence by its RECURRENCE-ID's text, so
+        // one given in UTC (as Google writes them) is put in the start's zone first.
+        const zone = master.startDate.zone;
+        if (event.recurrenceId.zone !== zone && zone?.tzid !== "floating" && !event.recurrenceId.isDate) {
+          event.recurrenceId = event.recurrenceId.convertToZone(zone);
+        }
         master.relateException(event);
       }
     }
@@ -113,10 +122,21 @@ export function eventsBetween(
 ): OutsideEvent[] {
   const range = { from: from.getTime(), to: to.getTime() };
   const found: OutsideEvent[] = [];
-  const toInstant = (time: ICAL.Time, item: ICAL.Event) =>
-    instantOf(time, zoneId(time, item), calendar.zones, floatingZone);
+  const toInstant = (time: ICAL.Time, item: ICAL.Event, property: "dtstart" | "dtend") =>
+    instantOf(time, zoneId(time, item, property), calendar.zones, floatingZone);
 
-  const add = (item: ICAL.Event, start: ICAL.Time, end: ICAL.Time, recurrenceId: ICAL.Time | null) => {
+  /**
+   * Adds one occurrence. `endProperty` names where its end's zone is written:
+   * DTEND for a single Event, DTSTART for a repeat, whose end ical.js works
+   * out from its start.
+   */
+  const add = (
+    item: ICAL.Event,
+    start: ICAL.Time,
+    end: ICAL.Time,
+    recurrenceId: ICAL.Time | null,
+    endProperty: "dtstart" | "dtend",
+  ) => {
     if (cancelled(item)) {
       return;
     }
@@ -134,8 +154,8 @@ export function eventsBetween(
       }
       return;
     }
-    const startsAt = toInstant(start, item);
-    const endsAt = Math.max(toInstant(end, item), startsAt);
+    const startsAt = toInstant(start, item, "dtstart");
+    const endsAt = Math.max(toInstant(end, item, endProperty), startsAt);
     // An Event with no length still shows when it starts within the range.
     if (startsAt < range.to && (endsAt > range.from || (endsAt === startsAt && startsAt >= range.from))) {
       found.push({
@@ -151,24 +171,24 @@ export function eventsBetween(
 
   for (const event of calendar.events) {
     if (!event.isRecurring()) {
-      add(event, event.startDate, endOf(event), event.isRecurrenceException() ? event.recurrenceId : null);
+      add(event, event.startDate, endOf(event), event.isRecurrenceException() ? event.recurrenceId : null, "dtend");
       continue;
     }
     const seen = new Set<string>();
     const occurrences = event.iterator();
     for (let count = 0, next = occurrences.next(); next && count < MAX_OCCURRENCES; next = occurrences.next(), count++) {
       // Occurrences come in order of their original start; past the range's end, no later one can start within it.
-      if (toInstant(next, event) >= range.to) {
+      if (toInstant(next, event, "dtstart") >= range.to) {
         break;
       }
       const details = event.getOccurrenceDetails(next);
       seen.add(details.recurrenceId.toString());
-      add(details.item, details.startDate, details.endDate, details.recurrenceId);
+      add(details.item, details.startDate, details.endDate, details.recurrenceId, "dtstart");
     }
     // A changed occurrence may have been moved into the range from a later original time.
     for (const exception of Object.values(event.exceptions) as ICAL.Event[]) {
       if (!seen.has(exception.recurrenceId.toString())) {
-        add(exception, exception.startDate, endOf(exception), exception.recurrenceId);
+        add(exception, exception.startDate, endOf(exception), exception.recurrenceId, "dtend");
       }
     }
   }
@@ -208,20 +228,29 @@ function dayBefore(time: ICAL.Time): LocalDate {
 }
 
 /**
- * Which zone a time is in: "UTC", a TZID, or null for a floating time.
- * Expanded occurrences lose their zone, so it is read from the Event's own
- * DTSTART, which every occurrence shares.
+ * Which zone a time is in: "UTC", a TZID, or null for a floating time. A
+ * time in a zone the calendar defines carries it; otherwise it is read from
+ * the TZID of the property the time came from (`property`, or DTSTART when
+ * the Event has none), since ical.js leaves zones it does not know floating.
  */
-function zoneId(time: ICAL.Time, item: ICAL.Event): string | null {
+function zoneId(time: ICAL.Time, item: ICAL.Event, property: "dtstart" | "dtend"): string | null {
   if (time.zone === ICAL.Timezone.utcTimezone) {
     return "UTC";
   }
-  const start = item.component.getFirstProperty("dtstart");
-  const tzid = start?.getParameter("tzid");
+  const carried = time.zone?.tzid;
+  if (carried && time.zone !== ICAL.Timezone.localTimezone && carried !== "floating") {
+    return carried;
+  }
+  const written =
+    item.component.getFirstProperty(property) ?? item.component.getFirstProperty("dtstart");
+  const tzid = written?.getParameter("tzid");
   if (typeof tzid === "string") {
     return tzid;
   }
-  return item.startDate.zone === ICAL.Timezone.utcTimezone ? "UTC" : null;
+  return written?.getFirstValue() instanceof ICAL.Time &&
+    (written.getFirstValue() as ICAL.Time).zone === ICAL.Timezone.utcTimezone
+    ? "UTC"
+    : null;
 }
 
 const knownZones = new Map<string, boolean>();
