@@ -25,7 +25,7 @@ import {
   useEventDrag,
 } from "./calendar-events";
 import { loadEvents } from "./calendar-actions";
-import { loadCalendars, loadSubscriptionEvents } from "./calendars-actions";
+import { loadCalendars, loadExternalEvents } from "./calendars-actions";
 import {
   AllDayEvents,
   CalendarList,
@@ -404,7 +404,7 @@ export function CalendarSummary() {
     Promise.all([
       loadEvents(today, today).catch(() => []),
       loadCalendars().catch(() => []),
-      loadSubscriptionEvents(start, end, ownZone()).catch(() => []),
+      loadExternalEvents(start, end, ownZone()).catch(() => []),
     ]).then(([own, calendars, outside]) => {
       if (!current) {
         return;

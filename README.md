@@ -203,8 +203,9 @@ undo; the Calendar Panel names the next one today. A Task can have a Planned tim
 on Today; on the Calendar timed Tasks sit in the hours and the rest in each day's top
 strip, and you drag them between the two, across days, or by their bottom edge. Paste an
 iCal/ICS link (a holiday calendar, a university timetable) to subscribe to it as a
-read-only Calendar, and switch each Calendar on or off from the list under the Calendar's
-heading.
+read-only Calendar, or connect Google accounts to see all their calendars read-only (see
+**Google Calendar accounts** below), and switch each Calendar on or off from the list
+under the Calendar's heading.
 
 ### Requirements
 
@@ -263,6 +264,25 @@ empty (`src/lib/auth-config.ts`, checked from `src/instrumentation.ts`). No
 secrets are committed. The auth handler is mounted at `/api/auth/*`, `src/proxy.ts`
 sends signed-out requests for every page to `/login`, and the login page signs in with
 Google for allowlisted accounts only.
+
+### Google Calendar accounts
+
+Connecting a Google account to the Calendar is separate from signing in: any account can
+be connected, a school one included, and nexo only asks to read its calendars. It uses
+the same OAuth client as sign-in, so set these up once in the
+[Google Cloud console](https://console.cloud.google.com/), in that client's project:
+
+1. **APIs & Services → Library:** enable the **Google Calendar API**.
+2. **Data access** (OAuth consent screen): add the scope
+   `https://www.googleapis.com/auth/calendar.readonly`.
+3. **Clients:** on the OAuth client, add the authorized redirect URI
+   `http://localhost:3000/api/calendar-accounts/google/callback` (your `BETTER_AUTH_URL`
+   with that path).
+4. **Audience:** publish the app (**In production**). While it is in **Testing**, only
+   listed test users can connect and Google ends their access after seven days. A
+   published app that Google has not verified shows a warning you can continue past.
+
+A school or work account may also need its administrator to allow the app.
 
 ## Feedback
 

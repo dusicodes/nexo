@@ -14,18 +14,20 @@ import {
   type OutsideEvent,
   type ParsedCalendar,
 } from "@/calendar/ics";
+import * as accounts from "./accounts";
 
 /**
  * The Calendars module: the only code that reads or writes the owner's
  * Calendars (GLOSSARY.md, Calendar) other than nexo's own Events, which the
- * Events module keeps. It holds nexo's own Calendar's on/off switch and the
- * Subscriptions: adding one fetches its link on the server (the browser
+ * Events module keeps. It holds nexo's own Calendar's on/off switch, the
+ * Calendar accounts (accounts.ts) and the Subscriptions: adding one fetches its link on the server (the browser
  * cannot, because of CORS), and refreshing keeps the last copy that worked
  * when a fetch fails. Their Events are read from that copy for any range, as
  * instants or days (D12, ADR-0002).
  */
 
 export { NEXO_CALENDAR_ID };
+export { ConnectAccountError, type AccountCalendar, type ConnectFailure } from "./accounts";
 
 export type NexoCalendar = {
   kind: "nexo";
@@ -48,11 +50,11 @@ export type SubscriptionCalendar = {
   failing: boolean;
 };
 
-/** A Calendar (GLOSSARY.md): nexo's own, or a Subscription. */
-export type OwnerCalendar = NexoCalendar | SubscriptionCalendar;
+/** A Calendar (GLOSSARY.md): nexo's own, one from a Calendar account, or a Subscription. */
+export type OwnerCalendar = NexoCalendar | accounts.AccountCalendar | SubscriptionCalendar;
 
-/** An Event from a Subscription, with the Calendar it belongs to. */
-export type SubscriptionEvent = OutsideEvent & { calendarId: string };
+/** An Event from a Subscription or a Calendar account, with the Calendar it belongs to. */
+export type ExternalEvent = OutsideEvent & { calendarId: string };
 
 /** Thrown when a link is not an http(s) or webcal URL. */
 export class InvalidSubscriptionUrlError extends Error {
@@ -89,10 +91,10 @@ export class UnknownCalendarColourError extends Error {
   }
 }
 
-/** Thrown when an id names no Subscription. */
+/** Thrown when an id names no Calendar or Calendar account that can be changed this way. */
 export class CalendarNotFoundError extends Error {
   constructor(id: string) {
-    super(`No Subscription with id ${id}.`);
+    super(`No Calendar with id ${id}.`);
     this.name = "CalendarNotFoundError";
   }
 }
@@ -137,7 +139,7 @@ async function subscriptionRows(): Promise<SubscriptionRow[]> {
   return getDb().select().from(subscriptions).orderBy(asc(subscriptions.seq));
 }
 
-/** Every Calendar: nexo's own first, then the Subscriptions in the order they were added. */
+/** Every Calendar: nexo's own first, then the Calendar accounts', then the Subscriptions. */
 export async function list(): Promise<OwnerCalendar[]> {
   const nexo: NexoCalendar = {
     kind: "nexo",
@@ -146,7 +148,7 @@ export async function list(): Promise<OwnerCalendar[]> {
     colour: await nexoColour(),
     shown: await nexoShown(),
   };
-  return [nexo, ...(await subscriptionRows()).map(toCalendar)];
+  return [nexo, ...(await accounts.list()), ...(await subscriptionRows()).map(toCalendar)];
 }
 
 const trimmed = (text: unknown) => (typeof text === "string" ? text.trim() : "");
@@ -287,6 +289,9 @@ export async function recolour(id: string, colour: CalendarColour): Promise<void
     await keepNexoSetting(NEXO_COLOUR_KEY, checked);
     return;
   }
+  if (await accounts.change(id, { colour: checked })) {
+    return;
+  }
   await update(id, { colour: checked });
 }
 
@@ -297,6 +302,9 @@ export async function setShown(id: string, shown: boolean): Promise<void> {
   }
   if (id === NEXO_CALENDAR_ID) {
     await keepNexoSetting(NEXO_SHOWN_KEY, shown);
+    return;
+  }
+  if (await accounts.change(id, { shown })) {
     return;
   }
   await update(id, { shown });
@@ -311,12 +319,29 @@ export async function unsubscribe(id: string): Promise<void> {
   parsed.delete(id);
 }
 
+/** Connects a Google account from the code its consent screen gave back. */
+export async function connectAccount(input: { code: string; redirectUri: string }): Promise<void> {
+  await accounts.connect(input);
+}
+
+/** Disconnects a Google account, removing its Calendars and their cached Events. */
+export async function disconnectAccount(accountId: string): Promise<void> {
+  if (!(await accounts.disconnect(accountId))) {
+    throw new CalendarNotFoundError(accountId);
+  }
+}
+
+/** Fetches the Subscriptions and Calendar accounts last tried more than `staleAfterMs` ago. */
+export async function refresh({ staleAfterMs = 0 }: { staleAfterMs?: number } = {}): Promise<void> {
+  await Promise.all([refreshSubscriptions(staleAfterMs), accounts.refresh(staleAfterMs)]);
+}
+
 /**
  * Fetches every Subscription last tried more than `staleAfterMs` ago (all of
  * them, by default). A fetch that works replaces the cached copy; one that
  * fails keeps it and marks the Subscription as failing.
  */
-export async function refresh({ staleAfterMs = 0 }: { staleAfterMs?: number } = {}): Promise<void> {
+async function refreshSubscriptions(staleAfterMs: number): Promise<void> {
   const now = Date.now();
   const tried = (row: SubscriptionRow) =>
     Math.max(row.fetchedAt?.getTime() ?? 0, row.failedAt?.getTime() ?? 0);
@@ -346,20 +371,22 @@ export async function refresh({ staleAfterMs = 0 }: { staleAfterMs?: number } = 
 }
 
 /**
- * The Events of every Subscription, on or off, that overlap `from` to `to`
- * (instants, end excluded), read from each one's cached copy. `floatingZone`
+ * The Events of every Calendar account and Subscription Calendar, on or off,
+ * that overlap `from` to `to` (instants, end excluded), read from the cached
+ * copies. `floatingZone`
  * is the owner's IANA time zone, for times a calendar gives without one.
  */
 export async function eventsBetween(
   from: Date,
   to: Date,
   floatingZone: string,
-): Promise<SubscriptionEvent[]> {
+): Promise<ExternalEvent[]> {
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
     throw new Error("Events need a range of instants.");
   }
+  const fromAccounts = await accounts.eventsBetween(from, to, floatingZone);
   const rows = await subscriptionRows();
-  return rows.flatMap((row) => {
+  const fromSubscriptions = rows.flatMap((row) => {
     if (row.ics === null || row.fetchedAt === null) {
       return [];
     }
@@ -379,4 +406,5 @@ export async function eventsBetween(
       return [];
     }
   });
+  return [...fromAccounts, ...fromSubscriptions];
 }
