@@ -30,7 +30,8 @@ export const READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-export function fakeGoogle(accounts: FakeAccount[], { pageSize = 100 } = {}) {
+export function fakeGoogle(accounts: FakeAccount[], { pageSize = 100, calendarLists = Infinity } = {}) {
+  let listed = 0;
   const requests: { url: URL; body: URLSearchParams }[] = [];
   const down = new Set<string>();
 
@@ -76,6 +77,9 @@ export function fakeGoogle(accounts: FakeAccount[], { pageSize = 100 } = {}) {
         return json({ error: "unauthorized" }, 401);
       }
       if (url.pathname === "/calendar/v3/users/me/calendarList") {
+        if (++listed > calendarLists) {
+          return json({ error: "backend error" }, 500);
+        }
         return page(
           account.calendars.map((calendar) => ({ ...calendar, events: undefined })),
           url,

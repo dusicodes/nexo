@@ -241,6 +241,24 @@ describe("Calendar accounts", () => {
     expect(revoked?.body.get("token")).toBe("school-refresh");
   });
 
+  it("shows a connected account's Calendars even if Google fails straight after, so it can be disconnected", async () => {
+    google = fakeGoogle([school()], { calendarLists: 1 });
+
+    await connect("school-code");
+
+    expect(await accountCalendars()).toHaveLength(2);
+  });
+
+  it("fetches an account once when two refreshes overlap", async () => {
+    await connect("school-code");
+    const asked = google.requests.length;
+
+    await Promise.all([calendars.refresh(), calendars.refresh()]);
+
+    const tokens = google.requests.slice(asked).filter((request) => request.url.pathname === "/token");
+    expect(tokens).toHaveLength(1);
+  });
+
   it("refuses to connect without permission to read calendars, saving nothing", async () => {
     google.accounts[0].scope = "openid";
 

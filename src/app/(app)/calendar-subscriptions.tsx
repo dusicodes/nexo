@@ -162,9 +162,9 @@ export function OutsideDayEvents({
  */
 export function CalendarList({ calendars }: { calendars: Calendars }) {
   const outcome = useConnectOutcome();
-  const [opened, setEditing] = useState<"links" | "accounts" | null | undefined>(undefined);
+  const [chosen, setEditing] = useState<"links" | "accounts" | null | undefined>(undefined);
   // Coming back from Google, the accounts are open until the owner chooses otherwise.
-  const editing = opened === undefined ? (outcome === null ? null : "accounts") : opened;
+  const editing = chosen === undefined ? (outcome === null ? null : "accounts") : chosen;
   /** The Calendar whose swatches are open. */
   const [picking, setPicking] = useState<string | null>(null);
   const pickerChip = useRef<HTMLDivElement>(null);

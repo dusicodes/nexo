@@ -2,6 +2,7 @@ import { and, asc, eq, notInArray } from "drizzle-orm";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { getDb } from "@/db/client";
 import { accountCalendars, calendarAccounts } from "@/db/schema";
+import type { ConnectOutcome } from "@/calendar/connect-outcome";
 import { isCalendarColour, nearestColour, NEXO_COLOUR, type CalendarColour } from "@/calendar/colours";
 import { fromGoogle, overlaps } from "@/calendar/google-events";
 import type { OutsideEvent } from "@/calendar/ics";
@@ -32,7 +33,7 @@ export type AccountCalendar = {
 };
 
 /** Why an account could not be connected. */
-export type ConnectFailure = "not-allowed" | "failed";
+export type ConnectFailure = Extract<ConnectOutcome, "not-allowed" | "failed">;
 
 export class ConnectAccountError extends Error {
   constructor(
@@ -92,9 +93,8 @@ export async function change(id: string, values: { colour?: CalendarColour; show
  * Brings the account's calendar list and Events up to date. A calendar that
  * cannot be read keeps its copy and is marked failing; the others still update.
  */
-async function sync(account: AccountRow, bearer: string): Promise<void> {
+async function sync(account: AccountRow, bearer: string, listed: google.GoogleCalendar[]): Promise<void> {
   const db = getDb();
-  const listed = await google.listCalendars(bearer);
   const kept = listed.map((calendar) => calendar.id);
   await db
     .delete(accountCalendars)
@@ -143,10 +143,10 @@ async function sync(account: AccountRow, bearer: string): Promise<void> {
     .where(eq(calendarAccounts.id, account.id));
 }
 
-/** Syncs one account; a failure keeps the cached copies and is recorded, never thrown. */
-async function trySync(account: AccountRow, bearer: () => Promise<string>): Promise<void> {
+/** Runs a sync of one account; a failure keeps the cached copies and is recorded, never thrown. */
+async function recording(account: AccountRow, run: () => Promise<void>): Promise<void> {
   try {
-    await sync(account, await bearer());
+    await run();
   } catch (error) {
     const revoked = error instanceof google.GoogleAccessRevokedError;
     if (!revoked) {
@@ -155,7 +155,8 @@ async function trySync(account: AccountRow, bearer: () => Promise<string>): Prom
     await getDb()
       .update(calendarAccounts)
       .set({ failedAt: new Date(), ...(revoked ? { needsReconnect: true } : {}) })
-      .where(eq(calendarAccounts.id, account.id));
+      // Not if the account was connected again while this ran: the new token is untried.
+      .where(and(eq(calendarAccounts.id, account.id), eq(calendarAccounts.refreshToken, account.refreshToken)));
   }
 }
 
@@ -176,17 +177,18 @@ async function openToken(account: AccountRow): Promise<string> {
  */
 export async function connect(input: { code: string; redirectUri: string }): Promise<void> {
   let granted: Awaited<ReturnType<typeof google.exchangeCode>>;
-  let email: string | undefined;
+  let listed: google.GoogleCalendar[];
   try {
     granted = await google.exchangeCode(input);
     if (!granted.scopes.includes(google.CALENDAR_SCOPE)) {
       throw new ConnectAccountError("not-allowed");
     }
     // The primary calendar's id is the account's address, so no further scope is needed to name it.
-    email = (await google.listCalendars(granted.accessToken)).find((calendar) => calendar.primary)?.id;
+    listed = await google.listCalendars(granted.accessToken);
   } catch (error) {
     throw error instanceof ConnectAccountError ? error : new ConnectAccountError("failed", { cause: error });
   }
+  const email = listed.find((calendar) => calendar.primary)?.id;
   if (!granted.refreshToken || !email) {
     throw new ConnectAccountError("failed");
   }
@@ -197,8 +199,23 @@ export async function connect(input: { code: string; redirectUri: string }): Pro
     .values({ email, refreshToken })
     .onConflictDoUpdate({ target: calendarAccounts.email, set: { refreshToken, needsReconnect: false } })
     .returning();
-  const bearer = granted.accessToken;
-  await trySync(account, async () => bearer);
+  // With the list already in hand, a connected account always has Calendars to show and disconnect it by.
+  await recording(account, () => sync(account, granted.accessToken, listed));
+}
+
+/** Refreshes under way, by account, so overlapping calls share one. */
+const refreshing = new Map<string, Promise<void>>();
+
+function refreshOne(account: AccountRow): Promise<void> {
+  let running = refreshing.get(account.id);
+  if (running === undefined) {
+    running = recording(account, async () => {
+      const bearer = await google.accessToken(await openToken(account));
+      await sync(account, bearer, await google.listCalendars(bearer));
+    }).finally(() => refreshing.delete(account.id));
+    refreshing.set(account.id, running);
+  }
+  return running;
 }
 
 /** Fetches every account last tried more than `staleAfterMs` ago, each with a new access token. */
@@ -206,9 +223,7 @@ export async function refresh(staleAfterMs: number): Promise<void> {
   const now = Date.now();
   const tried = (row: AccountRow) => Math.max(row.fetchedAt?.getTime() ?? 0, row.failedAt?.getTime() ?? 0);
   const stale = (await accountRows()).filter((row) => now - tried(row) >= staleAfterMs);
-  await Promise.all(
-    stale.map((account) => trySync(account, async () => google.accessToken(await openToken(account)))),
-  );
+  await Promise.all(stale.map(refreshOne));
 }
 
 /** Forgets an account, its Calendars and their cached Events; false when no account has the id. */
