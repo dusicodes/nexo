@@ -25,13 +25,14 @@ import {
   useEventDrag,
 } from "./calendar-events";
 import { loadEvents } from "./calendar-actions";
-import { loadCalendars, loadSubscriptionEvents } from "./calendars-actions";
+import { loadCalendars, loadExternalEvents } from "./calendars-actions";
 import {
   AllDayEvents,
   CalendarList,
   OutsideDayEvents,
   outsideSpansOfDay,
 } from "./calendar-subscriptions";
+import { isVisible } from "@/calendar/visibility";
 import { DayTasks, leavingStrip, StripTasks, tasksOfDay } from "./calendar-tasks";
 import { useLocalDate, useMinuteOfDay } from "./clock";
 import { UndoToast } from "./undo-toast";
@@ -404,12 +405,15 @@ export function CalendarSummary() {
     Promise.all([
       loadEvents(today, today).catch(() => []),
       loadCalendars().catch(() => []),
-      loadSubscriptionEvents(start, end, ownZone()).catch(() => []),
+      loadExternalEvents(start, end, ownZone()).catch(() => []),
     ]).then(([own, calendars, outside]) => {
       if (!current) {
         return;
       }
-      const isShown = (id: string) => calendars.find((calendar) => calendar.id === id)?.shown ?? id === NEXO_CALENDAR_ID;
+      const isShown = (id: string) => {
+        const calendar = calendars.find((other) => other.id === id);
+        return calendar === undefined ? id === NEXO_CALENDAR_ID : isVisible(calendar);
+      };
       setShown({
         day: today,
         agenda: dayAgenda(today, own, outside, isShown, ownZone()),

@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { Calendar, CalendarSummary } from "./calendar";
 import { Today } from "./today";
 import { TodaySummary } from "./today-summary";
+import { useConnectOutcome } from "./use-connect-outcome";
 
 /**
  * The Focus/Panel shell (ADR-0001, GLOSSARY.md): one feature fills the middle
@@ -29,7 +30,10 @@ type Feature = keyof typeof FEATURES;
 const ALL = Object.keys(FEATURES) as Feature[];
 
 export function Shell() {
-  const [focus, setFocus] = useState<Feature>("today");
+  const [chosen, setFocus] = useState<Feature | null>(null);
+  // Coming back from connecting a Google account lands on the Calendar.
+  const outcome = useConnectOutcome();
+  const focus: Feature = chosen ?? (outcome === null ? "today" : "calendar");
   const Focus = FEATURES[focus].focus;
   const panels = ALL.filter((feature) => feature !== focus);
 

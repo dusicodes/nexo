@@ -1,0 +1,98 @@
+import { vi } from "vitest";
+
+/**
+ * A fake Google: the OAuth token and revoke endpoints and the two Calendar API
+ * reads nexo makes, for the accounts a test sets up. Tests change `accounts`
+ * to change what Google would answer, and read `requests` for what was asked.
+ */
+
+export type FakeCalendar = {
+  id: string;
+  summary: string;
+  summaryOverride?: string;
+  backgroundColor?: string;
+  primary?: boolean;
+  events?: Record<string, unknown>[];
+};
+
+export type FakeAccount = {
+  code: string;
+  refreshToken: string;
+  calendars: FakeCalendar[];
+  /** The scope Google says was granted. */
+  scope?: string;
+  /** True once the owner has taken nexo's access away, or the token expired. */
+  revoked?: boolean;
+};
+
+export const READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+export function fakeGoogle(accounts: FakeAccount[], { pageSize = 100, calendarLists = Infinity } = {}) {
+  let listed = 0;
+  const requests: { url: URL; body: URLSearchParams }[] = [];
+  const down = new Set<string>();
+
+  const page = <T>(items: T[], url: URL) => {
+    const from = Number(url.searchParams.get("pageToken") ?? 0);
+    const next = from + pageSize;
+    return json({
+      items: items.slice(from, next),
+      ...(next < items.length ? { nextPageToken: String(next) } : {}),
+    });
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL, init: RequestInit = {}) => {
+      const url = new URL(input);
+      const body = new URLSearchParams(init.body?.toString() ?? "");
+      requests.push({ url, body });
+
+      if (url.href === "https://oauth2.googleapis.com/token") {
+        const account = accounts.find((candidate) =>
+          body.get("grant_type") === "authorization_code"
+            ? candidate.code === body.get("code")
+            : candidate.refreshToken === body.get("refresh_token"),
+        );
+        if (account === undefined || account.revoked) {
+          return json({ error: "invalid_grant" }, 400);
+        }
+        return json({
+          access_token: `access:${account.refreshToken}`,
+          refresh_token: body.get("grant_type") === "authorization_code" ? account.refreshToken : undefined,
+          expires_in: 3599,
+          scope: account.scope ?? READONLY_SCOPE,
+        });
+      }
+      if (url.origin === "https://oauth2.googleapis.com" && url.pathname === "/revoke") {
+        return json({});
+      }
+
+      const bearer = new Headers(init.headers).get("authorization");
+      const account = accounts.find((candidate) => bearer === `Bearer access:${candidate.refreshToken}`);
+      if (account === undefined) {
+        return json({ error: "unauthorized" }, 401);
+      }
+      if (url.pathname === "/calendar/v3/users/me/calendarList") {
+        if (++listed > calendarLists) {
+          return json({ error: "backend error" }, 500);
+        }
+        return page(
+          account.calendars.map((calendar) => ({ ...calendar, events: undefined })),
+          url,
+        );
+      }
+      const match = url.pathname.match(/^\/calendar\/v3\/calendars\/([^/]+)\/events$/);
+      const calendar = match && account.calendars.find((c) => c.id === decodeURIComponent(match[1]));
+      if (!calendar || down.has(calendar.id)) {
+        return json({ error: "not found" }, 404);
+      }
+      return page(calendar.events ?? [], url);
+    }),
+  );
+
+  return { accounts, requests, down };
+}

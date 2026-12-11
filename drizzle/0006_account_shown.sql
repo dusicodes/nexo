@@ -1,0 +1,1 @@
+ALTER TABLE "calendar_accounts" ADD COLUMN "shown" boolean DEFAULT true NOT NULL;

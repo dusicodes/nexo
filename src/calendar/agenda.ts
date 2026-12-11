@@ -5,6 +5,7 @@
  * database so the browser can import it.
  */
 import { NEXO_CALENDAR_ID } from "./colours";
+import { shownOnce } from "./duplicates";
 import type { OutsideEvent } from "./ics";
 import { toMinutes, type WallClockTime } from "./times";
 import { spansOnDays } from "./zones";
@@ -38,8 +39,8 @@ export function dayAgenda(
         .filter((event) => event.day === day)
         .map(({ id, title, start, end }) => ({ id, title, start, end, calendarId: NEXO_CALENDAR_ID }))
     : [];
-  const outsideEntries = outside.flatMap((event) =>
-    event.allDay || !isShown(event.calendarId)
+  const outsideEntries = shownOnce(outside, isShown).flatMap((event) =>
+    event.allDay
       ? []
       : spansOnDays(event.start, event.end, [day], zone).map(({ start, end }) => ({
           id: event.id,

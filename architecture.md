@@ -138,6 +138,7 @@ Boundary rules:
 | Tasks | `tasks` table, read and written only through the Tasks module (`src/tasks/tasks.ts`). Planned and completed days are local calendar days stored as `YYYY-MM-DD` text; the browser sends its local day with every call, so the server never infers a time zone. An identity `seq` column records insertion order, which `created_at` cannot (two inserts in one millisecond tie on PGlite). Deleting returns a full snapshot of the row and restoring re-inserts it with its original id and `seq`, so an undone delete puts the Task back in its place (issue #32). Checklist items live inside the `details` text as `[] `/`[x] ` line markers, read by pure functions in `src/tasks/details.ts` that the page shares (issue #34). A Task is done exactly when `completed_day` is set; Today lists the open Tasks planned for that day or earlier and those completed that day in the order they were added, so a done Task keeps its place (issue #30); since a Task is added for the day it is written, Carried-over Tasks come first. Tasks planned for a later day are not listed. The carry-over rules (`isOnToday`, `isCarriedOver`, the "from Tuesday" hint) are pure functions in `src/tasks/carry-over.ts` that the page shares (issue #31); the page's use of them has no automated test. A Task's optional Planned time is two nullable `HH:MM` wall-clock columns, `planned_start` and `planned_end`, on its Planned day (D12, ADR-0002), both set or both null (issue #42); `add` takes one, `plan` sets Planned day and time together (or clears the time), refusing anything but a same-day span, and `between` lists the Tasks planned for a range of days, done ones included, for the Calendar. Today hides the old time of a Task planned for an earlier day (a Carried-over Task, or one carried over and done today), and a time set there moves such a Task to today (`timeOnToday`, `planFromToday` in `src/tasks/carry-over.ts`); the time control's text is read by `readPlannedTime` in `src/tasks/planned-time.ts`; titles are never parsed. Tested against in-memory PGlite with the real migrations | `implemented` |
 | Events | `events` table, read and written only through the Events module (`src/events/events.ts`), for Events made in nexo (issue #41). An Event's day is a `YYYY-MM-DD` local day and its start and end are `HH:MM` wall-clock text on that day, `"24:00"` meaning midnight at its end (D12); it starts and ends on the same day, and the module refuses anything else. Moving and resizing are one call (`reschedule`) that sets day, start and end. Deleting returns a full snapshot and restoring re-inserts it, as for Tasks. The wall-clock rules, quarter-hour snapping, the side-by-side layout of overlapping Events and the Panel's "next Event" are pure functions in `src/calendar/times.ts` that the page shares, tested; the page's own code (drag handling, saving changes and reloading on failure, the Panel) has no automated test and was checked by hand in a browser. The module is tested against in-memory PGlite with the real migrations | `implemented` |
 | Calendars and Subscriptions | `subscriptions` table and the nexo Calendar's on/off switch (a `settings` key), read and written only through the Calendars module (`src/calendars/calendars.ts`, issue #43). Adding a Subscription fetches its link on the server first and refuses one that does not give an iCal calendar; a `webcal://` link is read as `https://`. The row keeps the calendar text from the last fetch that worked (the provider cache, see section 14) and when it was fetched; a failed refresh keeps that copy and marks the Subscription as failing. Its Events are read out of the copy for the range the Calendar shows, by pure functions in `src/calendar/ics.ts` over `ical.js`: repeating Events (RRULE, RDATE, EXDATE, changed and cancelled occurrences) are expanded only for that range, timed Events come out as UTC instants with each occurrence's clock time read in its own zone (the calendar's own VTIMEZONE where it has one, which ical.js also uses to match an UNTIL, EXDATE or RECURRENCE-ID given in UTC; an IANA TZID it does not define through the runtime's Intl data; floating times in the browser's zone), and all-day Events as days (D12). Known limits: with an IANA TZID the calendar does not define, a UTC UNTIL, EXDATE or RECURRENCE-ID is compared without the zone; a repeat is expanded from its first occurrence and stops after 20,000, so an old hourly series may show nothing. One copy that cannot be read hides only its own Events. The parsed copy is kept in server memory per fetch. Tested with fixture `.ics` files (`src/calendar/fixtures/`), and the module against in-memory PGlite with a fake `fetch`; no test reaches a real link | `implemented` |
+| Calendar accounts | `calendar_accounts` and `account_calendars` tables, read and written only through the Calendars module (`src/calendars/accounts.ts`, behind `calendars.ts`, issue #44). An account row holds Google's refresh token, encrypted with `BETTER_AUTH_SECRET` and never sent to the browser; access tokens are not stored. The account has its own on/off switch, over each calendar's. Each of its calendars keeps the owner's colour and on/off switch (a refresh changes only the name, and adds and removes calendars as Google's list does) and one copy of its Events as JSON: instants or days (D12). The copy covers 90 days back to 400 days ahead of the fetch, with repeating Events expanded by Google; the Calendar shows nothing from an account outside that window. Cancelled occurrences and "working location" entries are left out. Disconnecting deletes the account and, by cascade, its calendars and copies, and asks Google to revoke the token (which ends nexo's whole grant for that Google account, sign-in consent included; an open session is unaffected). A calendar that cannot be read keeps its last copy; a token Google no longer takes keeps the copies and asks the owner to connect again. Google's calendar colour becomes the nearest of nexo's five. Tested against in-memory PGlite with a fake Google; connecting real accounts was checked by the owner, refresh across days was not | `implemented` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
 - **Data ownership:** each module writes its entities only through repositories. The UI
@@ -189,7 +190,17 @@ nexo's own, and all-day ones go in the day's top strip. Each Calendar has one of
 colours, theme tokens (`--calendar-*`) washed under its Events, nexo's own included;
 text contrast on the washes is tested. Clicking a Calendar's dot in the list opens the
 five swatches to recolour it; nexo's own colour is kept in the settings store beside its
-on/off switch, starting clay. The shell and the Calendar view themselves have no automated
+on/off switch, starting clay. Google Calendar accounts (issue #44) sit in the same list:
+each account has one chip that switches all its calendars on or off at once, keeping
+their own switches, and a menu with those switches, their colours and Disconnect
+(`calendar-accounts.tsx`); "Add a Google account" sits beside the chips. Their Events are shown and
+refreshed like Subscriptions'. An Event that two outside Calendars both carry shows once
+(`src/calendar/duplicates.ts`, tested): same title and time, the link's copy first, and a
+"Busy" block is left out when a named Event has exactly its time. nexo's own Events are
+not compared. Connecting leaves the page for Google and returns to the
+Calendar saying how it went (`use-connect-outcome.ts`). The round trip through Google has
+was checked by the owner with real accounts; the chips and menu were checked by hand in a
+browser. The shell and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -272,7 +283,11 @@ pattern is the same one the daily planning loop uses.
 > (`src/app/(app)/layout.tsx`); and signed-in visitors to `/login` being sent on. A real
 > Google sign-in was checked by hand in a browser. A development-only route,
 > `/api/dev/session`, signs in as the first allowlisted email without Google so agents can
-> check signed-in pages; it responds 404 outside `next dev`. Still to build: provider secret handling and the desktop keychain.
+> check signed-in pages; it responds 404 outside `next dev`. Connecting a Google Calendar
+> account (issue #44) is a second OAuth flow of its own, under
+> `/api/calendar-accounts/google/`, because Better Auth's allowlist would refuse an account
+> that may not sign in. Both its routes check the session themselves, and the callback
+> accepts only the state that session asked with. Still to build: provider secret handling and the desktop keychain.
 
 | Aspect | Direction | Status |
 | --- | --- | --- |
@@ -281,6 +296,7 @@ pattern is the same one the daily planning loop uses.
 | Auth scope | The web app served by the Next.js server requires a Google sign-in for every page; only an allowlisted account gets in (owner decision, issue #16). This gates access to the web app, not where data lives: the local database stays the system of record (D1). The desktop shell is a static export with no server in front of it, so it is not gated, and desktop sign-in is out of scope for now. Whether the local-first core should someday work signed out in the browser is an open question (section 14) | `implemented` (web); `deferred` (desktop) |
 | Sessions | Managed by Better Auth with httpOnly cookies; the client never sees OAuth tokens. `src/proxy.ts` validates each protected request's session against the database through the auth instance, so a forged or expired cookie does not pass. Next.js guidance prefers cookie-only checks in proxy because proxy also runs on prefetches; the database lookup is accepted here because the app is single-user and local, and is revisited if latency shows (D6). Code that must not rely on proxy alone should call `auth.api.getSession` itself | `implemented` |
 | Secrets | Provider API keys and OAuth client secrets live only in server environment variables, never in client bundles or the desktop binary; the server proxies all secret-backed calls | `selected` |
+| Calendar account tokens | Google refresh tokens are stored in the local database, encrypted with `BETTER_AUTH_SECRET` (changing it means connecting the accounts again), and used only on the server. The one scope is `calendar.readonly` | `implemented` (issue #44) |
 | Desktop tokens | User-scoped provider tokens in the OS keychain, held by the shell; never written to app data or localStorage | `proposed` |
 
 **OAuth redirect boundaries:** the flow runs entirely through Next.js server routes.
@@ -315,7 +331,7 @@ confirmation. The GitHub dashboard is read-first; any write actions are confirm-
 
 ## 10. Integration boundaries
 
-Calendar subscriptions (ICS links) are implemented (issue #43); no other integration is. Each integration gets: a provider adapter interface,
+Calendar subscriptions (ICS links, issue #43) and read-only Google Calendar accounts (issue #44) are implemented; no other integration is. Each integration gets: a provider adapter interface,
 minimal OAuth scopes, a local cache of fetched data, and no background writes.
 
 | Integration | Purpose | Status | Write posture |
@@ -324,7 +340,7 @@ minimal OAuth scopes, a local cache of fetched data, and no background writes.
 | Reading list | Save, organize, and read later; web articles first, PDF/EPUB later | `selected` for v1 | Local data; formats beyond web `proposed` |
 | Email (Gmail / Microsoft) | Aggregate inbox streams into one triage view | `deferred` (post-v1) | Read-first; sending is per-action confirmed |
 | Calendar subscriptions (ICS links) | Show a pasted calendar link as a read-only Calendar. The Next.js server fetches the link (the browser cannot, because of CORS) with a timeout and a size cap; only http(s) links are fetched, local and private addresses included, which is accepted because only the signed-in owner can add a link. The fetch runs in Server Functions (`src/app/(app)/calendars-actions.ts`) rather than a route handler. No OAuth: a Subscription's link is its only credential, stored in the local database | `implemented` (issue #43); the fixture tests cover parsing and expansion, and a real link (gov.uk bank holidays) was checked by hand | Permanently read |
-| Google Calendar | Several Calendar accounts, all their calendars, beside nexo's own Events | `selected` for v1 | Read first; writes (pushing nexo Events and timed Tasks) `selected` later in v1, per-action confirmed |
+| Google Calendar | Several Calendar accounts, all their calendars, beside nexo's own Events. Adapter `src/calendars/google.ts`; scope `calendar.readonly` only; the account is named by its primary calendar, so no identity scope is asked for | `implemented` read-only (issue #44), tested with a fake Google; the owner has connected real accounts, refresh across days is still to be checked | Read only so far; writes (pushing nexo Events and timed Tasks) `selected` later in v1, per-action confirmed |
 | Notion calendar | Notion as a calendar source | `deferred` (post-v1) | Read |
 | Feeds (RSS, news, curated YouTube) | Tech digest | `deferred` (post-v1) | Read |
 | Finance | Read-only view of accounts and balances | `deferred` (post-v1) | Permanently read-only; no write actions of any kind |
@@ -397,7 +413,8 @@ owner draws, moves, resizes, renames and deletes nexo's own Events (issue #41, s
 #39); the Calendar Panel names the next Event today. Tasks have an optional Planned time,
 set on Today, and sit on the Calendar, in the hours or the day's strip, where they can be
 dragged and ticked (issue #42). Pasted ICS links show as read-only Subscriptions beside
-nexo's own Events, and each Calendar can be switched on or off (issue #43). Today is
+nexo's own Events, and each Calendar can be switched on or off (issue #43). Google
+accounts can be connected, showing all their calendars read-only (issue #44). Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -460,8 +477,8 @@ out-of-scope sections, and change only with the PRD):
   the minute); Events from Subscriptions and Calendar accounts are cached as UTC instants
   or all-day days and shown in the browser's zone (ADR
   `docs/adr/0002-nexo-times-are-wall-clock-outside-times-are-instants.md`; `implemented`
-  for nexo Events, issue #41, Planned times, issue #42, and Subscription Events, issue #43;
-  `selected` for Calendar account Events).
+  for nexo Events, issue #41, Planned times, issue #42, Subscription Events, issue #43,
+  and Calendar account Events, issue #44).
 
 **Recording further decisions:** significant decisions beyond this list get a dated entry
 in the change log below; decisions with long-term consequences also get a short ADR in
@@ -489,8 +506,9 @@ in the change log below; decisions with long-term consequences also get a short 
   Settled for Subscriptions (issue #43): the cache is one copy per Subscription, the
   calendar text from its last fetch that worked. A fetch that works replaces it, a fetch
   that fails keeps it (and the Calendar says so), and removing the Subscription deletes
-  it with the row; nothing older is kept. Still open for Calendar accounts and later
-  providers.
+  it with the row; nothing older is kept. Calendar accounts (issue #44) work the same
+  way, one copy per calendar of a fixed window of Events, deleted on disconnecting. Still
+  open for later providers.
 
 ## 15. Risks
 
@@ -519,6 +537,12 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-11 - Google Calendar accounts, read-only (issue #44, spec #39): `calendar_accounts`
+  and `account_calendars` tables, a Google adapter, and a connect and callback route of
+  their own beside Better Auth. Refresh tokens are stored encrypted; Events are cached for
+  a fixed window and refreshed with Subscriptions. The Calendar list connects and
+  disconnects accounts. Each account also has its own on/off switch. Tested with a fake Google.
+  Migrations `0005_calendar_accounts`, `0006_account_shown`. Updates sections 6, 7, 9, 10, 12, 13 and 14.
 - 2026-12-01 - Calendar colour picker: clicking a Calendar's dot in the Calendar list
   opens the five colour swatches, for every Calendar. nexo's own Calendar is no longer
   fixed to clay; its colour is kept in `settings` (`calendar.nexo.colour`) like its

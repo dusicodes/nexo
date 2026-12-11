@@ -36,6 +36,20 @@
       "when": 1796112391368,
       "tag": "0004_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796951423204,
+      "tag": "0005_calendar_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796952753821,
+      "tag": "0006_account_shown",
+      "breakpoints": true
     }
   ]
 }

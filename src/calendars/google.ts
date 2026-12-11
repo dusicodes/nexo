@@ -1,0 +1,146 @@
+import { readAuthConfig } from "@/lib/auth-config";
+
+/**
+ * The Google adapter for Calendar accounts: the OAuth steps and the two
+ * Calendar API reads nexo makes. It only reads (the one scope is
+ * calendar.readonly) and runs only on the server, with the same OAuth client
+ * as sign-in. Connecting is separate from signing in: it does not go through
+ * Better Auth, whose allowlist would refuse a school account.
+ */
+
+export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+
+const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
+const API = "https://www.googleapis.com/calendar/v3";
+
+const TIMEOUT_MS = 15_000;
+/** Stops a paging answer that never ends. */
+const MAX_PAGES = 20;
+
+/** Google no longer takes the refresh token: the owner has to connect the account again. */
+export class GoogleAccessRevokedError extends Error {
+  constructor() {
+    super("Google no longer allows access to this account.");
+    this.name = "GoogleAccessRevokedError";
+  }
+}
+
+/** One entry of an account's calendar list. */
+export type GoogleCalendar = {
+  id: string;
+  summary?: string;
+  summaryOverride?: string;
+  backgroundColor?: string;
+  primary?: boolean;
+};
+
+type GoogleTime = { date?: string; dateTime?: string };
+
+/** One occurrence from a calendar; repeating Events arrive already expanded. */
+export type GoogleEvent = {
+  id: string;
+  status?: string;
+  eventType?: string;
+  summary?: string;
+  location?: string;
+  start?: GoogleTime;
+  end?: GoogleTime;
+};
+
+/** Where to send the owner to let nexo read an account's calendars. */
+export function consentUrl({ state, redirectUri }: { state: string; redirectUri: string }): string {
+  const url = new URL(AUTH_URL);
+  url.search = new URLSearchParams({
+    client_id: readAuthConfig().googleClientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: CALENDAR_SCOPE,
+    // A refresh token, so the Calendars keep refreshing on later days; Google
+    // gives one only when it shows the consent screen.
+    access_type: "offline",
+    prompt: "consent select_account",
+    state,
+  }).toString();
+  return url.toString();
+}
+
+const send = (url: string, init: RequestInit = {}) =>
+  fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+
+type Tokens = { access_token: string; refresh_token?: string; scope?: string };
+
+async function token(grant: Record<string, string>): Promise<Tokens> {
+  const { googleClientId, googleClientSecret } = readAuthConfig();
+  const response = await send(TOKEN_URL, {
+    method: "POST",
+    body: new URLSearchParams({ client_id: googleClientId, client_secret: googleClientSecret, ...grant }),
+  });
+  if (!response.ok) {
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    if (error === "invalid_grant") {
+      throw new GoogleAccessRevokedError();
+    }
+    throw new Error(`Google refused a token: HTTP ${response.status} ${error ?? ""}`);
+  }
+  return response.json() as Promise<Tokens>;
+}
+
+/** Turns the code Google sends back into tokens and the scopes the owner granted. */
+export async function exchangeCode({ code, redirectUri }: { code: string; redirectUri: string }) {
+  const tokens = await token({ grant_type: "authorization_code", code, redirect_uri: redirectUri });
+  return {
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token ?? null,
+    scopes: (tokens.scope ?? "").split(" "),
+  };
+}
+
+/** A short-lived access token from the account's refresh token. */
+export async function accessToken(refreshToken: string): Promise<string> {
+  return (await token({ grant_type: "refresh_token", refresh_token: refreshToken })).access_token;
+}
+
+/** Gives up nexo's access to an account. */
+export async function revoke(refreshToken: string): Promise<void> {
+  const response = await send(REVOKE_URL, { method: "POST", body: new URLSearchParams({ token: refreshToken }) });
+  if (!response.ok) {
+    throw new Error(`Google refused to revoke a token: HTTP ${response.status}`);
+  }
+}
+
+async function allPages<T>(path: string, params: Record<string, string>, bearer: string): Promise<T[]> {
+  const items: T[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const query = new URLSearchParams({ ...params, ...(pageToken ? { pageToken } : {}) });
+    const response = await send(`${API}${path}?${query}`, {
+      headers: { authorization: `Bearer ${bearer}` },
+    });
+    if (!response.ok) {
+      throw new Error(`Google Calendar answered HTTP ${response.status} for ${path}`);
+    }
+    const body = (await response.json()) as { items?: T[]; nextPageToken?: string };
+    items.push(...(body.items ?? []));
+    pageToken = body.nextPageToken;
+    if (!pageToken) {
+      return items;
+    }
+  }
+  throw new Error(`Google Calendar gave too many pages for ${path}`);
+}
+
+/** Every calendar in the account's list, shared and subscribed ones included. */
+export function listCalendars(bearer: string): Promise<GoogleCalendar[]> {
+  return allPages<GoogleCalendar>("/users/me/calendarList", { maxResults: "250", showHidden: "true" }, bearer);
+}
+
+/** A calendar's Events between two instants, repeating ones expanded. */
+export function listEvents(bearer: string, calendarId: string, from: Date, to: Date): Promise<GoogleEvent[]> {
+  return allPages<GoogleEvent>(
+    `/calendars/${encodeURIComponent(calendarId)}/events`,
+    { singleEvents: "true", maxResults: "2500", timeMin: from.toISOString(), timeMax: to.toISOString() },
+    bearer,
+  );
+}

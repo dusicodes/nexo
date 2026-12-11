@@ -5,13 +5,16 @@ import type { CalendarColour } from "@/calendar/colours";
 import { requireSession } from "./require-session";
 
 /**
- * Server Functions behind the Calendar list and Subscriptions. Each one checks
- * the signed-in session itself (require-session.ts) and only checks input
- * shapes; every rule lives in the Calendars module. Fetching a Subscription's
- * link happens here on the server, because the browser cannot (CORS).
+ * Server Functions behind the Calendar list, Subscriptions and Calendar
+ * accounts. Each one checks the signed-in session itself (require-session.ts)
+ * and only checks input shapes; every rule lives in the Calendars module.
+ * Fetching a Subscription's link or an account's Events happens here on the
+ * server: the browser cannot fetch a link (CORS), and never holds Google's
+ * tokens. Connecting an account is a pair of routes, not a Server Function
+ * (src/app/api/calendar-accounts).
  */
 
-/** Subscriptions tried within this long are not fetched again when the Calendar opens. */
+/** Subscriptions and Calendar accounts tried within this long are not fetched again when the Calendar opens. */
 const REFRESH_AFTER_MS = 5 * 60_000;
 
 function checkText(value: unknown, what: string): asserts value is string {
@@ -74,8 +77,20 @@ export async function removeSubscription(id: string): Promise<void> {
   await calendars.unsubscribe(id);
 }
 
-/** Fetches the Subscriptions not tried in the last few minutes; returns the Calendars as they now stand. */
-export async function refreshSubscriptions(): Promise<calendars.OwnerCalendar[]> {
+export async function showCalendarAccount(accountId: string, shown: boolean): Promise<void> {
+  await requireSession();
+  checkText(accountId, "An id");
+  await calendars.setAccountShown(accountId, shown);
+}
+
+export async function removeCalendarAccount(accountId: string): Promise<void> {
+  await requireSession();
+  checkText(accountId, "An id");
+  await calendars.disconnectAccount(accountId);
+}
+
+/** Fetches the Subscriptions and Calendar accounts not tried in the last few minutes; returns the Calendars as they now stand. */
+export async function refreshCalendars(): Promise<calendars.OwnerCalendar[]> {
   await requireSession();
   await calendars.refresh({ staleAfterMs: REFRESH_AFTER_MS });
   return calendars.list();
@@ -92,14 +107,14 @@ function checkZone(zone: unknown): string {
 }
 
 /**
- * The Subscriptions' Events from `from` to `to` (ISO instants), with times
+ * The outside Calendars' Events from `from` to `to` (ISO instants), with times
  * given without a zone read in the browser's own `zone`.
  */
-export async function loadSubscriptionEvents(
+export async function loadExternalEvents(
   from: string,
   to: string,
   zone: string,
-): Promise<calendars.SubscriptionEvent[]> {
+): Promise<calendars.ExternalEvent[]> {
   await requireSession();
   checkText(from, "A start");
   checkText(to, "An end");
