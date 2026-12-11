@@ -194,7 +194,10 @@ on/off switch, starting clay. Google Calendar accounts (issue #44) sit in the sa
 each account has one chip that switches all its calendars on or off at once, keeping
 their own switches, and a menu with those switches, their colours and Disconnect
 (`calendar-accounts.tsx`); "Add a Google account" sits beside the chips. Their Events are shown and
-refreshed like Subscriptions'. Connecting leaves the page for Google and returns to the
+refreshed like Subscriptions'. An Event that two outside Calendars both carry shows once
+(`src/calendar/duplicates.ts`, tested): same title and time, the link's copy first, and a
+"Busy" block is left out when a named Event has exactly its time. nexo's own Events are
+not compared. Connecting leaves the page for Google and returns to the
 Calendar saying how it went (`use-connect-outcome.ts`). The round trip through Google has
 was checked by the owner with real accounts; the chips and menu were checked by hand in a
 browser. The shell and the Calendar view themselves have no automated

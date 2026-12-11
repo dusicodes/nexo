@@ -416,5 +416,6 @@ export async function eventsBetween(
       return [];
     }
   });
-  return [...fromAccounts, ...fromSubscriptions];
+  // Links first: where both carry an Event, the link's is the one shown (src/calendar/duplicates.ts).
+  return [...fromSubscriptions, ...fromAccounts];
 }

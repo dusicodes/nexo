@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { addDays } from "@/calendar/days";
 import type { CalendarColour } from "@/calendar/colours";
 import { isVisible } from "@/calendar/visibility";
+import { shownOnce } from "@/calendar/duplicates";
 import type { OwnerCalendar, ExternalEvent } from "@/calendars/calendars";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
@@ -140,15 +141,18 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     setReloads((count) => count + 1);
   };
 
+  /** Whether a Calendar's entries are shown; true until the list has loaded, so nexo's Events don't flash away. */
+  const isShown = (id: string) => {
+    const calendar = calendars?.find((other) => other.id === id);
+    return calendar === undefined ? calendars === null : isVisible(calendar);
+  };
+
   return {
     calendars,
-    events,
+    /** The outside Events of the Calendars shown, one copy of each. */
+    events: shownOnce(events, isShown),
     error,
-    /** Whether a Calendar's entries are shown; true until the list has loaded, so nexo's Events don't flash away. */
-    isShown: (id: string) => {
-      const calendar = calendars?.find((other) => other.id === id);
-      return calendar === undefined ? calendars === null : isVisible(calendar);
-    },
+    isShown,
     /** Switches every Calendar of a Google account on or off at once. */
     setAccountShown: (accountId: string, shown: boolean) => {
       setError(null);
