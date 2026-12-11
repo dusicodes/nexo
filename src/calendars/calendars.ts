@@ -324,6 +324,16 @@ export async function connectAccount(input: { code: string; redirectUri: string 
   await accounts.connect(input);
 }
 
+/** Switches every Calendar of a Google account on or off at once, keeping each one's own switch. */
+export async function setAccountShown(accountId: string, shown: boolean): Promise<void> {
+  if (typeof shown !== "boolean") {
+    throw new Error("Shown must be true or false.");
+  }
+  if (!(await accounts.show(accountId, shown))) {
+    throw new CalendarNotFoundError(accountId);
+  }
+}
+
 /** Disconnects a Google account, removing its Calendars and their cached Events. */
 export async function disconnectAccount(accountId: string): Promise<void> {
   if (!(await accounts.disconnect(accountId))) {

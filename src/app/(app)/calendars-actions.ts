@@ -77,6 +77,12 @@ export async function removeSubscription(id: string): Promise<void> {
   await calendars.unsubscribe(id);
 }
 
+export async function showCalendarAccount(accountId: string, shown: boolean): Promise<void> {
+  await requireSession();
+  checkText(accountId, "An id");
+  await calendars.setAccountShown(accountId, shown);
+}
+
 export async function removeCalendarAccount(accountId: string): Promise<void> {
   await requireSession();
   checkText(accountId, "An id");

@@ -6,6 +6,7 @@ import { boolean, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle
  * reads or writes these tables. Column types stay within Drizzle's portable
  * subset; seq keeps the order rows were added in.
  *
+ * `shown` is the owner's switch for the whole account, over each Calendar's own.
  * `refreshToken` is Google's, encrypted with the app's secret; it never leaves
  * the server. `needsReconnect` is set when Google stops taking it.
  */
@@ -16,6 +17,7 @@ export const calendarAccounts = pgTable("calendar_accounts", {
   seq: integer("seq").notNull().generatedByDefaultAsIdentity(),
   email: text("email").notNull().unique(),
   refreshToken: text("refresh_token").notNull(),
+  shown: boolean("shown").notNull().default(true),
   needsReconnect: boolean("needs_reconnect").notNull().default(false),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }),
   failedAt: timestamp("failed_at", { withTimezone: true }),

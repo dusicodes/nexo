@@ -32,6 +32,7 @@ import {
   OutsideDayEvents,
   outsideSpansOfDay,
 } from "./calendar-subscriptions";
+import { isVisible } from "@/calendar/visibility";
 import { DayTasks, leavingStrip, StripTasks, tasksOfDay } from "./calendar-tasks";
 import { useLocalDate, useMinuteOfDay } from "./clock";
 import { UndoToast } from "./undo-toast";
@@ -409,7 +410,10 @@ export function CalendarSummary() {
       if (!current) {
         return;
       }
-      const isShown = (id: string) => calendars.find((calendar) => calendar.id === id)?.shown ?? id === NEXO_CALENDAR_ID;
+      const isShown = (id: string) => {
+        const calendar = calendars.find((other) => other.id === id);
+        return calendar === undefined ? id === NEXO_CALENDAR_ID : isVisible(calendar);
+      };
       setShown({
         day: today,
         agenda: dayAgenda(today, own, outside, isShown, ownZone()),

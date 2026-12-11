@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { addDays } from "@/calendar/days";
 import type { CalendarColour } from "@/calendar/colours";
+import { isVisible } from "@/calendar/visibility";
 import type { OwnerCalendar, ExternalEvent } from "@/calendars/calendars";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
@@ -15,6 +16,7 @@ import {
   removeSubscription,
   renameCalendar,
   showCalendar,
+  showCalendarAccount,
   type SubscribeFailure,
 } from "./calendars-actions";
 
@@ -38,7 +40,11 @@ function merge(shown: OwnerCalendar[], refreshed: OwnerCalendar[], disconnected:
       return [];
     }
     const old = before.get(calendar.id);
-    return [old === undefined ? calendar : { ...calendar, shown: old.shown, colour: old.colour }];
+    return [
+      old?.kind === "account"
+        ? { ...calendar, shown: old.shown, accountShown: old.accountShown, colour: old.colour }
+        : calendar,
+    ];
   });
   const others = shown
     .filter((calendar) => calendar.kind !== "account")
@@ -139,7 +145,24 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     events,
     error,
     /** Whether a Calendar's entries are shown; true until the list has loaded, so nexo's Events don't flash away. */
-    isShown: (id: string) => calendars?.find((calendar) => calendar.id === id)?.shown ?? calendars === null,
+    isShown: (id: string) => {
+      const calendar = calendars?.find((other) => other.id === id);
+      return calendar === undefined ? calendars === null : isVisible(calendar);
+    },
+    /** Switches every Calendar of a Google account on or off at once. */
+    setAccountShown: (accountId: string, shown: boolean) => {
+      setError(null);
+      setCalendars(
+        (all) =>
+          all &&
+          all.map((calendar) =>
+            calendar.kind === "account" && calendar.accountId === accountId
+              ? { ...calendar, accountShown: shown }
+              : calendar,
+          ),
+      );
+      showCalendarAccount(accountId, shown).catch(failed("Couldn't switch that account."));
+    },
     setShown: (id: string, shown: boolean) => {
       setError(null);
       change(id, { shown });

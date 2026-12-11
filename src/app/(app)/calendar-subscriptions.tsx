@@ -2,19 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
-import { CALENDAR_COLOURS, NEXO_COLOUR, nextColour, type CalendarColour } from "@/calendar/colours";
+import { NEXO_COLOUR, nextColour, type CalendarColour } from "@/calendar/colours";
+import { isVisible } from "@/calendar/visibility";
 import { toMinutes, type Placement, type WallClockTime } from "@/calendar/times";
 import { spansOnDays } from "@/calendar/zones";
 import type { AccountCalendar, OwnerCalendar, SubscriptionCalendar, ExternalEvent } from "@/calendars/calendars";
 import type { LocalDate } from "@/tasks/local-date";
-import { CalendarAccounts, OUTCOME } from "./calendar-accounts";
+import { AccountChip, CONNECT_URL, OUTCOME } from "./calendar-accounts";
+import { Swatches } from "./swatches";
 import type { SubscribeProblem, useCalendars } from "./use-calendars";
 import { useConnectOutcome } from "./use-connect-outcome";
 
 /**
  * Calendars from outside nexo (issues #43, #44): the Calendar list that
- * switches each Calendar on or off, recolours it, and opens the editors for
- * Subscriptions and Google accounts, and their Events, which are read-only:
+ * switches Calendars on or off, recolours them, and edits Subscriptions
+ * (Google accounts have their own chips, calendar-accounts.tsx), and their Events, which are read-only:
  * all-day ones in the day's top strip, timed ones in the hours at the owner's
  * local time.
  */
@@ -155,17 +157,16 @@ export function OutsideDayEvents({
 }
 
 /**
- * The Calendar list: a chip per Calendar, nexo's own first, whose name
- * switches it on or off and whose dot opens its colour swatches, a quiet note
- * for any shown Calendar that could not be fetched, and the Subscriptions and
- * Google accounts editors behind their own buttons.
+ * The Calendar list: a chip each for nexo's own Calendar and every
+ * Subscription, whose name switches it on or off and whose dot opens its colour
+ * swatches, and one chip per Google account; a quiet note for any shown
+ * Calendar that could not be fetched, the way to add a Google account, and the
+ * Subscriptions editor behind its own button.
  */
 export function CalendarList({ calendars }: { calendars: Calendars }) {
   const outcome = useConnectOutcome();
-  const [chosen, setEditing] = useState<"links" | "accounts" | null | undefined>(undefined);
-  // Coming back from Google, the accounts are open until the owner chooses otherwise.
-  const editing = chosen === undefined ? (outcome === null ? null : "accounts") : chosen;
-  /** The Calendar whose swatches are open. */
+  const [editing, setEditing] = useState(false);
+  /** The Calendar whose swatches, or the account whose menu, is open. */
   const [picking, setPicking] = useState<string | null>(null);
   const pickerChip = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -198,72 +199,95 @@ export function CalendarList({ calendars }: { calendars: Calendars }) {
     // One note for an account that needs connecting again, however many Calendars it has.
     ...new Set(
       accountCalendars
-        .filter((calendar) => calendar.reconnect && calendar.shown)
+        .filter((calendar) => calendar.reconnect && isVisible(calendar))
         .map((calendar) => `Google stopped letting nexo into ${calendar.account}; connect it again.`),
     ),
-    ...accountCalendars.filter((calendar) => calendar.failing && !calendar.reconnect && calendar.shown).map(staleNote),
+    ...accountCalendars
+      .filter((calendar) => calendar.failing && !calendar.reconnect && isVisible(calendar))
+      .map(staleNote),
     ...subscriptions.filter((calendar) => calendar.failing && calendar.shown).map(staleNote),
   ];
+  const accountIds = [...new Set(accountCalendars.map((calendar) => calendar.accountId))];
+  const chip = (calendar: OwnerCalendar) => (
+    <div
+      key={calendar.id}
+      ref={picking === calendar.id ? pickerChip : undefined}
+      data-calendar-colour={calendar.colour}
+      className="relative inline-flex items-center"
+    >
+      <button
+        type="button"
+        aria-label={`Colour of ${calendar.name}`}
+        aria-expanded={picking === calendar.id}
+        title="Change colour"
+        className="group/dot -mr-1 rounded-full p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => setPicking((open) => (open === calendar.id ? null : calendar.id))}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "block size-2 rounded-full border-[1.5px] border-(--calendar) transition-transform group-hover/dot:scale-150",
+            (calendar.shown || picking === calendar.id) && "bg-(--calendar)",
+            picking === calendar.id && "scale-150",
+          )}
+        />
+      </button>
+      <button
+        type="button"
+        aria-pressed={calendar.shown}
+        className={cn(
+          "inline-flex items-center gap-[7px] rounded-full py-1 pr-2 pl-1 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          calendar.shown ? "text-foreground" : "text-faint",
+        )}
+        onClick={() => calendars.setShown(calendar.id, !calendar.shown)}
+      >
+        {calendar.name}
+        <span className="font-serif text-xs text-faint italic">{SOURCE[calendar.kind]}</span>
+      </button>
+      {picking === calendar.id && (
+        <div className="absolute top-full left-0 z-30 mt-1 rounded-full border border-border bg-background px-2.5 py-2 shadow-[0_10px_26px_var(--panel-shadow)]">
+          <Swatches
+            label={`Colour of ${calendar.name}`}
+            chosen={calendar.colour}
+            onChoose={(colour) => {
+              calendars.recolour(calendar.id, colour);
+              setPicking(null);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
   return (
-    <div className="mt-5">
+    <div className="relative mt-5">
       <div role="group" aria-label="Calendars" className="flex flex-wrap items-center gap-2">
-        {calendars.calendars.map((calendar) => (
-          <div
-            key={calendar.id}
-            ref={picking === calendar.id ? pickerChip : undefined}
-            data-calendar-colour={calendar.colour}
-            className="relative inline-flex items-center"
-          >
-            <button
-              type="button"
-              aria-label={`Colour of ${calendar.name}`}
-              aria-expanded={picking === calendar.id}
-              title="Change colour"
-              className="group/dot -mr-1 rounded-full p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => setPicking((open) => (open === calendar.id ? null : calendar.id))}
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "block size-2 rounded-full border-[1.5px] border-(--calendar) transition-transform group-hover/dot:scale-150",
-                  (calendar.shown || picking === calendar.id) && "bg-(--calendar)",
-                  picking === calendar.id && "scale-150",
-                )}
-              />
-            </button>
-            <button
-              type="button"
-              title={calendar.kind === "account" ? calendar.account : undefined}
-              aria-pressed={calendar.shown}
-              className={cn(
-                "inline-flex items-center gap-[7px] rounded-full py-1 pr-2 pl-1 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                calendar.shown ? "text-foreground" : "text-faint",
-              )}
-              onClick={() => calendars.setShown(calendar.id, !calendar.shown)}
-            >
-              {calendar.name}
-              <span className="font-serif text-xs text-faint italic">{SOURCE[calendar.kind]}</span>
-            </button>
-            {picking === calendar.id && (
-              <div className="absolute top-full left-0 z-30 mt-1 rounded-full border border-border bg-background px-2.5 py-2 shadow-[0_10px_26px_var(--panel-shadow)]">
-                <Swatches
-                  label={`Colour of ${calendar.name}`}
-                  chosen={calendar.colour}
-                  onChoose={(colour) => {
-                    calendars.recolour(calendar.id, colour);
-                    setPicking(null);
-                  }}
-                />
-              </div>
-            )}
-          </div>
+        {calendars.calendars.filter((calendar) => calendar.kind === "nexo").map(chip)}
+        {accountIds.map((accountId) => (
+          <AccountChip
+            key={accountId}
+            calendars={accountCalendars.filter((calendar) => calendar.accountId === accountId)}
+            actions={calendars}
+            open={picking === accountId}
+            menuRef={picking === accountId ? pickerChip : undefined}
+            onToggleMenu={() => setPicking((open) => (open === accountId ? null : accountId))}
+          />
         ))}
-        <EditorButton open={editing === "links"} onToggle={(open) => setEditing(open ? "links" : null)}>
-          {subscriptions.length === 0 ? "Add a calendar link" : "Calendar links"}
-        </EditorButton>
-        <EditorButton open={editing === "accounts"} onToggle={(open) => setEditing(open ? "accounts" : null)}>
-          {accountCalendars.length === 0 ? "Add a Google account" : "Google accounts"}
-        </EditorButton>
+        {subscriptions.map(chip)}
+        <button
+          type="button"
+          aria-expanded={editing}
+          className="px-1.5 font-serif text-sm text-muted-foreground italic transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => setEditing((open) => !open)}
+        >
+          {editing ? "Done" : subscriptions.length === 0 ? "Add a calendar link" : "Calendar links"}
+        </button>
+        <a
+          href={CONNECT_URL}
+          title="nexo only reads its calendars"
+          className="px-1.5 font-serif text-sm text-muted-foreground italic transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Add a Google account
+        </a>
       </div>
       {notes.length > 0 && <p className="mt-2 font-serif text-[13px] text-faint italic">{notes.join(" ")}</p>}
       {outcome !== null && (
@@ -271,10 +295,7 @@ export function CalendarList({ calendars }: { calendars: Calendars }) {
           {OUTCOME[outcome]}
         </p>
       )}
-      {editing === "accounts" && (
-        <CalendarAccounts calendars={accountCalendars} onDisconnect={calendars.disconnect} />
-      )}
-      {editing === "links" && (
+      {editing && (
         <Subscriptions
           subscriptions={subscriptions}
           taken={calendars.calendars.map((calendar) => calendar.colour)}
@@ -282,27 +303,6 @@ export function CalendarList({ calendars }: { calendars: Calendars }) {
         />
       )}
     </div>
-  );
-}
-
-function EditorButton({
-  open,
-  onToggle,
-  children,
-}: {
-  open: boolean;
-  onToggle: (open: boolean) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      className="px-1.5 font-serif text-sm text-muted-foreground italic transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      onClick={() => onToggle(!open)}
-    >
-      {open ? "Done" : children}
-    </button>
   );
 }
 
@@ -424,35 +424,5 @@ function Subscriptions({
         </p>
       )}
     </section>
-  );
-}
-
-function Swatches({
-  label,
-  chosen,
-  onChoose,
-}: {
-  label: string;
-  chosen: CalendarColour;
-  onChoose: (colour: CalendarColour) => void;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="flex gap-1.5">
-      {CALENDAR_COLOURS.map((colour) => (
-        <button
-          key={colour}
-          type="button"
-          role="radio"
-          aria-checked={chosen === colour}
-          aria-label={colour}
-          data-calendar-colour={colour}
-          className={cn(
-            "size-3.5 rounded-full bg-(--calendar) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            chosen === colour && "ring-[1.5px] ring-foreground ring-offset-2 ring-offset-background",
-          )}
-          onClick={() => onChoose(colour)}
-        />
-      ))}
-    </div>
   );
 }

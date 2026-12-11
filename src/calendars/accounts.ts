@@ -22,6 +22,8 @@ export type AccountCalendar = {
   colour: CalendarColour;
   shown: boolean;
   accountId: string;
+  /** The owner's switch for the whole account; off hides every Calendar of it. */
+  accountShown: boolean;
   /** The Google account's email address. */
   account: string;
   /** ISO instant of the account's last fetch that worked. */
@@ -71,6 +73,7 @@ function toCalendar({ calendar, account }: { calendar: CalendarRow; account: Acc
     colour: isCalendarColour(calendar.colour) ? calendar.colour : NEXO_COLOUR,
     shown: calendar.shown,
     accountId: account.id,
+    accountShown: account.shown,
     account: account.email,
     fetchedAt: account.fetchedAt?.toISOString() ?? null,
     failing: account.needsReconnect || accountFailing || calendar.failedAt !== null,
@@ -86,6 +89,16 @@ export async function list(): Promise<AccountCalendar[]> {
 /** Changes the owner's own choices for one Calendar; false when no account Calendar has the id. */
 export async function change(id: string, values: { colour?: CalendarColour; shown?: boolean }): Promise<boolean> {
   const rows = await getDb().update(accountCalendars).set(values).where(eq(accountCalendars.id, id)).returning();
+  return rows.length > 0;
+}
+
+/** Switches a whole account on or off; false when no account has the id. */
+export async function show(accountId: string, shown: boolean): Promise<boolean> {
+  const rows = await getDb()
+    .update(calendarAccounts)
+    .set({ shown })
+    .where(eq(calendarAccounts.id, accountId))
+    .returning();
   return rows.length > 0;
 }
 

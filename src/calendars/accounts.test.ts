@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { isVisible } from "@/calendar/visibility";
 import { fakeGoogle, type FakeAccount } from "@/test/fake-google";
 import { useTestDatabase } from "@/test/test-database";
 
@@ -147,6 +148,22 @@ describe("Calendar accounts", () => {
 
     expect(await accountCalendars()).toHaveLength(2);
     expect(await titles()).toEqual(["Lab: Consensus", "Winter break"]);
+  });
+
+  it("hides and shows a whole account, keeping each Calendar's own switch", async () => {
+    await connect("school-code");
+    const [mine, holidays] = await accountCalendars();
+    await calendars.setShown(holidays.id, false);
+    const visible = async () => (await accountCalendars()).map((calendar) => isVisible(calendar));
+
+    await calendars.setAccountShown(mine.accountId, false);
+    await calendars.refresh();
+    await connect("school-code");
+    expect(await visible()).toEqual([false, false]);
+
+    await calendars.setAccountShown(mine.accountId, true);
+    expect(await visible()).toEqual([true, false]);
+    await expect(calendars.setAccountShown("nobody", true)).rejects.toThrow("No Calendar");
   });
 
   it("keeps the owner's colour and switch through a refresh, and follows Google's list and names", async () => {
