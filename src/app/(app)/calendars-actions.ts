@@ -3,6 +3,7 @@
 import * as calendars from "@/calendars/calendars";
 import { EventNotFoundError } from "@/events/events";
 import type { CalendarColour } from "@/calendar/colours";
+import { checkZone } from "./check-zone";
 import { requireSession } from "./require-session";
 
 /**
@@ -95,16 +96,6 @@ export async function refreshCalendars(): Promise<calendars.OwnerCalendar[]> {
   await requireSession();
   await calendars.refresh({ staleAfterMs: REFRESH_AFTER_MS });
   return calendars.list();
-}
-
-function checkZone(zone: unknown): string {
-  checkText(zone, "A time zone");
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone });
-  } catch {
-    throw new Error(`Not a time zone: ${zone}`);
-  }
-  return zone;
 }
 
 /**

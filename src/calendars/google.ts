@@ -34,6 +34,18 @@ export class GoogleAccessRevokedError extends Error {
   }
 }
 
+/** Google answered a write with an error; `status` is its HTTP status. */
+export class GoogleRequestError extends Error {
+  constructor(readonly status: number, path: string) {
+    super(`Google Calendar answered HTTP ${status} for ${path}`);
+    this.name = "GoogleRequestError";
+  }
+}
+
+/** True when Google says the Event is not there any more. */
+export const isGone = (error: unknown) =>
+  error instanceof GoogleRequestError && (error.status === 404 || error.status === 410);
+
 /** One entry of an account's calendar list. */
 export type GoogleCalendar = {
   id: string;
@@ -45,7 +57,7 @@ export type GoogleCalendar = {
   accessRole?: string;
 };
 
-type GoogleTime = { date?: string; dateTime?: string };
+type GoogleTime = { date?: string; dateTime?: string; timeZone?: string };
 
 /** One occurrence from a calendar; repeating Events arrive already expanded. */
 export type GoogleEvent = {
@@ -169,7 +181,37 @@ export async function insertEvent(bearer: string, calendarId: string, event: New
     body: JSON.stringify(event),
   });
   if (!response.ok) {
-    throw new Error(`Google Calendar answered HTTP ${response.status} when writing to ${path}`);
+    throw new GoogleRequestError(response.status, path);
   }
   return (await response.json()) as GoogleEvent;
+}
+
+/** Changes an Event's title or times. Nobody is told: nexo only writes Events with no guests. */
+export async function patchEvent(
+  bearer: string,
+  calendarId: string,
+  eventId: string,
+  changes: Partial<NewGoogleEvent>,
+): Promise<void> {
+  const path = `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const response = await send(`${API}${path}?sendUpdates=none`, {
+    method: "PATCH",
+    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  if (!response.ok) {
+    throw new GoogleRequestError(response.status, path);
+  }
+}
+
+/** Deletes an Event. */
+export async function deleteEvent(bearer: string, calendarId: string, eventId: string): Promise<void> {
+  const path = `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const response = await send(`${API}${path}?sendUpdates=none`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${bearer}` },
+  });
+  if (!response.ok) {
+    throw new GoogleRequestError(response.status, path);
+  }
 }

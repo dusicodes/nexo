@@ -164,19 +164,20 @@ export function useEvents(
     }
     setError(null);
     change(id, { title: title.trim() });
-    enqueue(id, () => renameEvent(id, title)).catch(failed("Couldn't rename that Event."));
+    enqueue(id, () => renameEvent(id, title, ownZone())).catch(failed("Couldn't rename that Event."));
   };
 
   const reschedule = (id: string, times: EventTimes) => {
     setError(null);
     change(id, times);
-    enqueue(id, () => rescheduleEvent(id, times)).catch(failed("Couldn't move that Event."));
+    enqueue(id, () => rescheduleEvent(id, times, ownZone())).catch(failed("Couldn't move that Event."));
   };
 
-  const remove = (id: string) => {
+  /** Deletes an Event; `alsoInGoogle` takes a Pushed Event's Google copy with it. */
+  const remove = (id: string, alsoInGoogle = false) => {
     setError(null);
     setEvents((shown) => shown.filter((event) => event.id !== id));
-    const snapshot = enqueue(id, () => deleteEvent(id));
+    const snapshot = enqueue(id, () => deleteEvent(id, alsoInGoogle));
     snapshot.catch(() => {
       setUndoable(null);
       failed("Couldn't delete that Event. Try again.")();

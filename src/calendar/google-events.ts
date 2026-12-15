@@ -6,7 +6,8 @@ import type { GoogleEvent } from "@/calendars/google";
 import type { LocalDate } from "@/tasks/local-date";
 import { addDays } from "./days";
 import type { OutsideEvent } from "./ics";
-import { zonedInstant } from "./zones";
+import { fromMinutes, type WallClockTime } from "./times";
+import { wallClockAt, zonedInstant } from "./zones";
 
 /**
  * The Event, or null for one nexo does not show: a cancelled occurrence, a
@@ -46,4 +47,43 @@ export function overlaps(event: OutsideEvent, from: Date, to: Date, zone: string
   const end = event.allDay ? midnight(addDays(event.lastDay, 1), zone) : Date.parse(event.end);
   // An Event with no length still shows when it starts within the range.
   return start < to.getTime() && (end > from.getTime() || (end === start && start >= from.getTime()));
+}
+
+/**
+ * A Google Event as nexo's own Event holds times: its day and a wall-clock span
+ * within it, read in the zone Google names for the Event, or `fallbackZone`,
+ * the one nexo wrote it in. Null when nexo cannot hold it: all-day, past
+ * midnight, or several days (ADR-0002). `title` is null when Google has none.
+ */
+export function nexoTimesFromGoogle(
+  event: GoogleEvent,
+  fallbackZone: string,
+): { title: string | null; day: LocalDate; start: WallClockTime; end: WallClockTime } | null {
+  if (!event.start?.dateTime || !event.end?.dateTime) {
+    return null;
+  }
+  const readIn = (zone: string) => {
+    const start = wallClockAt(Date.parse(event.start!.dateTime!), zone);
+    const end = wallClockAt(Date.parse(event.end!.dateTime!), zone);
+    return { start, end };
+  };
+  let spans: ReturnType<typeof readIn>;
+  try {
+    spans = readIn(event.start.timeZone ?? fallbackZone);
+  } catch {
+    // A zone name this runtime does not know: the one nexo wrote it in.
+    spans = readIn(fallbackZone);
+  }
+  const { start, end } = spans;
+  const sameDay = end.day === start.day && end.minutes > start.minutes;
+  const untilMidnight = end.day === addDays(start.day, 1) && end.minutes === 0 && start.minutes < 24 * 60;
+  if (!sameDay && !untilMidnight) {
+    return null;
+  }
+  return {
+    title: event.summary?.trim() || null,
+    day: start.day,
+    start: fromMinutes(start.minutes),
+    end: sameDay ? fromMinutes(end.minutes) : "24:00",
+  };
 }

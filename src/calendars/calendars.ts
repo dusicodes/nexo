@@ -34,7 +34,7 @@ export {
   type AccountCalendar,
   type ConnectFailure,
 } from "./accounts";
-export { AlreadyPushedError, pushEvent, pushed } from "./pushing";
+export { AlreadyPushedError, changeEvent, pushEvent, pushed, removeEvent } from "./pushing";
 export type { PushedItem } from "./links";
 
 export type NexoCalendar = {

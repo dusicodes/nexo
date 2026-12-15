@@ -54,7 +54,7 @@ function assertLocalDate(value: unknown): asserts value is LocalDate {
   }
 }
 
-function cleanTitle(title: string): string {
+export function cleanTitle(title: string): string {
   const trimmed = typeof title === "string" ? title.trim() : "";
   if (trimmed === "") {
     throw new BlankEventTitleError();
@@ -62,7 +62,7 @@ function cleanTitle(title: string): string {
   return trimmed;
 }
 
-function checkTimes(times: EventTimes): EventTimes {
+export function checkTimes(times: EventTimes): EventTimes {
   const { day, start, end } = times;
   if (!isLocalDate(day) || !isSameDaySpan(start, end)) {
     throw new InvalidEventTimeError(times);

@@ -18,6 +18,8 @@ export const googleLinks = pgTable(
       .notNull()
       .references(() => accountCalendars.id, { onDelete: "cascade" }),
     googleEventId: text("google_event_id").notNull(),
+    // The owner's time zone when it was written: Google's times are read back in it (ADR-0002).
+    zone: text("zone").notNull().default("UTC"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

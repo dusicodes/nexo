@@ -79,7 +79,36 @@ export function Calendar() {
   const calendarOfEvent = (event: CalendarEvent) => calendars.pushedTo("event", event.id) ?? NEXO_CALENDAR_ID;
   const colourOfEvent = (event: CalendarEvent) =>
     calendars.calendars?.find((calendar) => calendar.id === calendarOfEvent(event))?.colour ?? nexoColour;
-  const shownEvents = calendarEvents.events.filter((event) => calendars.isShown(calendarOfEvent(event)));
+
+  // A change to a Pushed Event that waits for the owner to confirm it in Google (principle 6).
+  const [pending, setPending] = useState<
+    { kind: "move"; event: CalendarEvent; times: EventTimes } | { kind: "delete"; event: CalendarEvent } | null
+  >(null);
+  const shownEvents = calendarEvents.events
+    .filter((event) => calendars.isShown(calendarOfEvent(event)))
+    // A move waiting to be confirmed shows where it would land.
+    .map((event) => (pending?.kind === "move" && pending.event.id === event.id ? { ...event, ...pending.times } : event));
+  const nameOf = (calendarId: string | undefined) =>
+    calendars.calendars?.find((calendar) => calendar.id === calendarId)?.name ?? "Google";
+  const deleteEvent = (event: CalendarEvent) =>
+    calendars.pushedTo("event", event.id) === undefined ? calendarEvents.remove(event.id) : setPending({ kind: "delete", event });
+  const confirmPending = (alsoInGoogle = true) => {
+    if (pending?.kind === "move") {
+      calendarEvents.reschedule(pending.event.id, pending.times);
+    } else if (pending?.kind === "delete") {
+      calendarEvents.remove(pending.event.id, alsoInGoogle);
+      calendars.markUnpushed({ kind: "event", itemId: pending.event.id });
+    }
+    setPending(null);
+  };
+  useEffect(() => {
+    if (pending === null) {
+      return;
+    }
+    const cancel = (key: KeyboardEvent) => key.key === "Escape" && setPending(null);
+    document.addEventListener("keydown", cancel);
+    return () => document.removeEventListener("keydown", cancel);
+  }, [pending]);
   const targets = pushTargets(calendars.calendars ?? []);
   // Where the new Event being named would go: a Google Calendar the owner confirms with Enter, or nowhere (nexo only).
   const [draftPush, setDraftPush] = useState<string | null>(null);
@@ -95,10 +124,16 @@ export function Calendar() {
       setRenamingId(DRAFT_ID);
     },
     // The new Event, moved before it is named, is not saved until it is.
-    onReschedule: (id, times) =>
-      id === DRAFT_ID
-        ? setDraft((current) => current && { ...current, ...times })
-        : calendarEvents.reschedule(id, times),
+    onReschedule: (id, times) => {
+      const event = calendarEvents.events.find((other) => other.id === id);
+      if (id === DRAFT_ID) {
+        setDraft((current) => current && { ...current, ...times });
+      } else if (event !== undefined && calendars.pushedTo("event", id) !== undefined) {
+        setPending({ kind: "move", event, times });
+      } else {
+        calendarEvents.reschedule(id, times);
+      }
+    },
     onPlanTask: calendarTasks.plan,
   });
 
@@ -110,7 +145,8 @@ export function Calendar() {
     if (event.id === DRAFT_ID) {
       // Only Enter confirms a write to Google; leaving the field keeps the Event in nexo.
       calendarEvents.add(title, event, confirmed && draftTarget !== null ? draftTarget.id : undefined);
-    } else if (title.trim() !== event.title) {
+    } else if (title.trim() !== event.title && (confirmed || calendars.pushedTo("event", event.id) === undefined)) {
+      // A Pushed Event is renamed in Google too, so only Enter does it; leaving the field changes nothing.
       calendarEvents.rename(event.id, title);
     }
     stopRenaming();
@@ -202,6 +238,50 @@ export function Calendar() {
       </div>
 
       <CalendarList calendars={calendars} />
+
+      {pending !== null && (
+        <div
+          role="group"
+          aria-label="Confirm the change in Google"
+          className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-serif text-sm text-muted-foreground italic"
+        >
+          <span>
+            {pending.kind === "move"
+              ? `Move “${pending.event.title}” to ${format(pending.times.day, { weekday: "short", day: "numeric", month: "short" })} ${pending.times.start}–${pending.times.end} in Google · ${nameOf(calendars.pushedTo("event", pending.event.id))}?`
+              : `Delete “${pending.event.title}”? It is also in Google · ${nameOf(calendars.pushedTo("event", pending.event.id))}.`}
+          </span>
+          <button
+            type="button"
+            autoFocus
+            className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => confirmPending(true)}
+          >
+            {pending.kind === "move" ? "Move in Google" : "Delete in both"}
+          </button>
+          {pending.kind === "delete" && (
+            <button
+              type="button"
+              className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => confirmPending(false)}
+            >
+              Delete here, keep in Google
+            </button>
+          )}
+          <button
+            type="button"
+            className="rounded italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setPending(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {renamingId !== null && renamingId !== DRAFT_ID && calendars.pushedTo("event", renamingId) !== undefined && (
+        <p className="mt-3 font-serif text-sm text-muted-foreground italic">
+          Enter renames it in Google too · {nameOf(calendars.pushedTo("event", renamingId))}
+        </p>
+      )}
 
       {draft !== null && targets.length > 0 && (
         <p className="mt-3 font-serif text-sm text-muted-foreground italic">
@@ -358,7 +438,8 @@ export function Calendar() {
                       onDraftTyped={(title) =>
                         setDraft((current) => current && { ...current, title })
                       }
-                      onDelete={(event) => calendarEvents.remove(event.id)}
+                      pendingId={pending?.kind === "move" ? pending.event.id : null}
+                      onDelete={deleteEvent}
                       onPush={(event) => {
                         const target = pickTarget(calendars.calendars ?? []);
                         if (target !== null) {

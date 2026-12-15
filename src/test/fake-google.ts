@@ -95,6 +95,30 @@ export function fakeGoogle(accounts: FakeAccount[], { pageSize = 100, calendarLi
           url,
         );
       }
+      const one = url.pathname.match(/^\/calendar\/v3\/calendars\/([^/]+)\/events\/([^/]+)$/);
+      if (one) {
+        const target = account.calendars.find((c) => c.id === decodeURIComponent(one[1]));
+        const mayWrite = (account.scope ?? READONLY_SCOPE).split(" ").includes(WRITE_SCOPE);
+        if (!target || down.has(target.id)) {
+          return json({ error: "not found" }, 404);
+        }
+        if (!mayWrite || (target.accessRole !== "owner" && target.accessRole !== "writer")) {
+          return json({ error: "forbidden" }, 403);
+        }
+        if (refusing.has(target.id)) {
+          return json({ error: "backend error" }, 500);
+        }
+        const stored = (target.events ?? []).find((event) => event.id === decodeURIComponent(one[2]));
+        if (!stored) {
+          return json({ error: "gone" }, 410);
+        }
+        if (init.method === "DELETE") {
+          target.events = (target.events ?? []).filter((event) => event !== stored);
+          return new Response(null, { status: 204 });
+        }
+        Object.assign(stored, payload);
+        return json(stored);
+      }
       const match = url.pathname.match(/^\/calendar\/v3\/calendars\/([^/]+)\/events$/);
       const calendar = match && account.calendars.find((c) => c.id === decodeURIComponent(match[1]));
       if (!calendar || down.has(calendar.id)) {

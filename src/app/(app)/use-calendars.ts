@@ -168,6 +168,9 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
   return {
     calendars,
     pushedTo,
+    /** Notes that an item is local only again, before the next load says so. */
+    markUnpushed: (item: Pick<PushedItem, "kind" | "itemId">) =>
+      setPushed((shown) => shown.filter((other) => !(other.kind === item.kind && other.itemId === item.itemId))),
     /** Notes that an item was just pushed, before the next load says so. */
     markPushed: (item: PushedItem) =>
       setPushed((shown) => [...shown.filter((other) => !(other.kind === item.kind && other.itemId === item.itemId)), item]),

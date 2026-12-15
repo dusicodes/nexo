@@ -311,6 +311,7 @@ export function DayEvents({
   events,
   colourOf,
   pushTarget,
+  pendingId,
   placed,
   hourPx,
   heldId,
@@ -329,6 +330,8 @@ export function DayEvents({
   colourOf: (event: CalendarEvent) => CalendarColour;
   /** Where "Add to Google" would put an Event that is only in nexo; null when it is pushed already or nothing qualifies. */
   pushTarget: (event: CalendarEvent) => { name: string } | null;
+  /** The Pushed Event whose change is waiting for the owner to confirm it in Google; drawn pencilled in. */
+  pendingId: string | null;
   /** Where each sits across the day, worked out with the day's other entries, timed Tasks included (sideBySide). */
   placed: Map<string, Placement>;
   hourPx: number;
@@ -370,6 +373,7 @@ export function DayEvents({
           saving ? "pointer-events-none" : "cursor-grab",
           heldId === event.id && "z-20 cursor-grabbing shadow-[0_10px_26px_var(--panel-shadow)]",
           heldId !== event.id && isPast(event) && "opacity-55",
+          pendingId === event.id && "opacity-70 outline-1 outline-dashed outline-foreground",
         )}
         style={{
           top,

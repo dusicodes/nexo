@@ -9,6 +9,7 @@ import type { OutsideEvent } from "@/calendar/ics";
 import { readAuthConfig } from "@/lib/auth-config";
 import * as google from "./google";
 import * as links from "./links";
+import { reconcileEvents } from "./reconcile";
 
 /**
  * The Calendar accounts half of the Calendars module (only calendars.ts calls
@@ -169,13 +170,18 @@ async function sync(account: AccountRow, bearer: string, listed: google.GoogleCa
   await Promise.all(
     rows.map(async (row) => {
       try {
-        const events = (await google.listEvents(bearer, row.googleId, from, to))
-          .map(fromGoogle)
-          .filter((event) => event !== null);
+        const fetched = await google.listEvents(bearer, row.googleId, from, to);
+        const events = fetched.map(fromGoogle).filter((event) => event !== null);
         await db
           .update(accountCalendars)
           .set({ events: JSON.stringify(events), failedAt: null })
           .where(eq(accountCalendars.id, row.id));
+        try {
+          // Pushed items follow what Google now says; a failure here must not mark the Calendar unreadable.
+          await reconcileEvents(row.id, fetched, from, to);
+        } catch (error) {
+          console.error(`Couldn't update the Pushed items of calendar ${row.id}:`, error);
+        }
       } catch (error) {
         console.error(`Couldn't read calendar ${row.id}:`, error);
         await db.update(accountCalendars).set({ failedAt: new Date() }).where(eq(accountCalendars.id, row.id));

@@ -1,6 +1,8 @@
 "use server";
 
+import * as calendars from "@/calendars/calendars";
 import * as events from "@/events/events";
+import { checkZone } from "./check-zone";
 import { pushEventToGoogle, type PushResult } from "./calendars-actions";
 import { requireSession } from "./require-session";
 
@@ -54,26 +56,29 @@ export async function addEventAndPush(
   return { event, push: await pushEventToGoogle(event.id, calendarId, zone) };
 }
 
-export async function renameEvent(id: string, title: string): Promise<events.CalendarEvent> {
+// A Pushed Event is changed in Google first (the Calendars module); a local one only in nexo.
+export async function renameEvent(id: string, title: string, zone: string): Promise<events.CalendarEvent> {
   await requireSession();
   checkText(id, "id");
   checkText(title, "title");
-  return events.rename(id, title);
+  return calendars.changeEvent({ eventId: id, title, zone: checkZone(zone) });
 }
 
 export async function rescheduleEvent(
   id: string,
   times: events.EventTimes,
+  zone: string,
 ): Promise<events.CalendarEvent> {
   await requireSession();
   checkText(id, "id");
-  return events.reschedule(id, checkTimes(times));
+  return calendars.changeEvent({ eventId: id, times: checkTimes(times), zone: checkZone(zone) });
 }
 
-export async function deleteEvent(id: string): Promise<events.EventSnapshot> {
+/** Deletes an Event; `alsoInGoogle` deletes a Pushed Event's Google copy too. Undo brings it back in nexo only. */
+export async function deleteEvent(id: string, alsoInGoogle: boolean): Promise<events.EventSnapshot> {
   await requireSession();
   checkText(id, "id");
-  return events.delete(id);
+  return calendars.removeEvent({ eventId: id, alsoInGoogle: alsoInGoogle === true });
 }
 
 export async function restoreEvent(snapshot: events.EventSnapshot): Promise<events.CalendarEvent> {
