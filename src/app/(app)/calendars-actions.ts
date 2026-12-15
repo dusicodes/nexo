@@ -1,7 +1,7 @@
 "use server";
 
 import * as calendars from "@/calendars/calendars";
-import { EventNotFoundError } from "@/events/events";
+import { EventNotFoundError, type EventTimes } from "@/events/events";
 import { TaskNotFoundError, type TaskPlan } from "@/tasks/tasks";
 import type { CalendarColour } from "@/calendar/colours";
 import { checkZone } from "./check-zone";
@@ -205,4 +205,35 @@ export async function planTaskInGoogle(
     confirmed: true,
     alsoInGoogle: alsoInGoogle === true,
   });
+}
+
+/** Moves or renames a Google Event the owner organises, in Google, once the owner has confirmed it. */
+export async function changeOwnedGoogleEvent(
+  calendarId: string,
+  googleEventId: string,
+  change: { title?: string; times?: EventTimes },
+  zone: string,
+): Promise<void> {
+  await requireSession();
+  checkText(calendarId, "An id");
+  checkText(googleEventId, "An id");
+  if (typeof change !== "object" || change === null) {
+    throw new Error("A change is needed.");
+  }
+  const times = change.times;
+  await calendars.changeGoogleEvent({
+    calendarId,
+    googleEventId,
+    ...(change.title === undefined ? {} : { title: String(change.title) }),
+    ...(times === undefined ? {} : { times: { day: times.day, start: times.start, end: times.end } }),
+    zone: checkZone(zone),
+  });
+}
+
+/** Deletes a Google Event the owner organises, in Google, once the owner has confirmed it. */
+export async function deleteOwnedGoogleEvent(calendarId: string, googleEventId: string): Promise<void> {
+  await requireSession();
+  checkText(calendarId, "An id");
+  checkText(googleEventId, "An id");
+  await calendars.removeGoogleEvent({ calendarId, googleEventId });
 }

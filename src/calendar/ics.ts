@@ -22,6 +22,11 @@ export type TimedOutsideEvent = {
   start: string;
   /** ISO instant, UTC; after start, or equal to it for an Event with no length. */
   end: string;
+  /**
+   * True for a Google Event nexo may change: single, timed, organised by the
+   * owner, with no one else invited (GLOSSARY.md, Event). Never set by a Subscription.
+   */
+  editable?: boolean;
 };
 
 /** An Event from outside nexo that lasts whole days, from `day` to `lastDay` included. */

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { addDays } from "@/calendar/days";
+import { instantAt } from "@/calendar/zones";
+import type { EventTimes } from "@/events/events";
 import type { CalendarColour } from "@/calendar/colours";
 import { isVisible } from "@/calendar/visibility";
 import { shownOnce } from "@/calendar/duplicates";
@@ -9,6 +11,8 @@ import type { OwnerCalendar, ExternalEvent, PushedItem } from "@/calendars/calen
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
   addSubscription,
+  changeOwnedGoogleEvent,
+  deleteOwnedGoogleEvent,
   loadCalendars,
   loadPushed,
   removeCalendarAccount,
@@ -161,6 +165,15 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     return calendar === undefined ? calendars === null : isVisible(calendar);
   };
 
+  /** Google's id for an outside Event, which nexo's id for it carries after the Calendar's. */
+  const googleIdOf = (event: ExternalEvent) => event.id.slice(event.calendarId.length + 1);
+
+  const googleFailed = (message: string) => () => {
+    setError(message);
+    // What Google holds is not known now: read the Events again.
+    setFetches((count) => count + 1);
+  };
+
   /** The Calendar an Event or Task was pushed to, or undefined when it is local only. */
   const pushedTo = (kind: PushedItem["kind"], itemId: string) =>
     pushed.find((item) => item.kind === kind && item.itemId === itemId)?.calendarId;
@@ -168,6 +181,29 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
   return {
     calendars,
     pushedTo,
+    /** Moves a Google Event the owner organises, once confirmed: it shows moved at once, then Google is told. */
+    moveGoogleEvent: (event: ExternalEvent, times: EventTimes) => {
+      setError(null);
+      const zone = ownZone();
+      setEvents((shown) =>
+        shown.map((other) =>
+          other.id === event.id && !other.allDay
+            ? { ...other, start: instantAt(times.day, times.start, zone), end: instantAt(times.day, times.end, zone) }
+            : other,
+        ),
+      );
+      changeOwnedGoogleEvent(event.calendarId, googleIdOf(event), { times }, zone).catch(
+        googleFailed("Couldn't move that Event in Google."),
+      );
+    },
+    /** Deletes a Google Event the owner organises, once confirmed. */
+    deleteGoogleEvent: (event: ExternalEvent) => {
+      setError(null);
+      setEvents((shown) => shown.filter((other) => other.id !== event.id));
+      deleteOwnedGoogleEvent(event.calendarId, googleIdOf(event)).catch(
+        googleFailed("Couldn't delete that Event in Google."),
+      );
+    },
     /** Notes that an item is local only again, before the next load says so. */
     markUnpushed: (item: Pick<PushedItem, "kind" | "itemId">) =>
       setPushed((shown) => shown.filter((other) => !(other.kind === item.kind && other.itemId === item.itemId))),

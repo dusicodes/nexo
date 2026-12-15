@@ -104,6 +104,8 @@ describe("Calendar accounts", () => {
         allDay: false,
         start: "2026-12-22T13:00:00.000Z",
         end: "2026-12-22T15:00:00.000Z",
+        // Not organised by the owner, so nexo does not change it.
+        editable: false,
       },
       {
         id: `${added[1].id}:break`,

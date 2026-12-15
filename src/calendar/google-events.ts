@@ -33,7 +33,21 @@ export function fromGoogle(event: GoogleEvent): OutsideEvent | null {
   }
   const start = new Date(event.start.dateTime).toISOString();
   const end = event.end?.dateTime ? new Date(event.end.dateTime).toISOString() : start;
-  return { ...entry, allDay: false, start, end: end > start ? end : start };
+  return { ...entry, allDay: false, start, end: end > start ? end : start, editable: isOwnSingleEvent(event) };
+}
+
+/**
+ * Whether nexo may change a Google Event: one timed Event the owner organises
+ * (or made on their own calendar) that nobody else is invited to, so changing
+ * it sends no one anything, and that is not a repeating Event or a special kind.
+ */
+function isOwnSingleEvent(event: GoogleEvent): boolean {
+  const organisedByOwner = event.organizer ? event.organizer.self === true : event.creator?.self === true;
+  const alone = (event.attendees ?? []).every((attendee) => attendee.self === true);
+  const plain = event.eventType === undefined || event.eventType === "default";
+  return (
+    organisedByOwner && alone && plain && event.recurrence === undefined && event.recurringEventId === undefined
+  );
 }
 
 const midnight = (day: LocalDate, zone: string) => zonedInstant(Date.parse(`${day}T00:00:00Z`), zone);

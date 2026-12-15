@@ -8,6 +8,7 @@ import { fromGoogle, overlaps } from "@/calendar/google-events";
 import type { OutsideEvent } from "@/calendar/ics";
 import { readAuthConfig } from "@/lib/auth-config";
 import * as google from "./google";
+import type { GoogleEvent } from "./google";
 import * as links from "./links";
 import { reconcileEvents } from "./reconcile";
 
@@ -325,6 +326,43 @@ export async function disconnect(accountId: string): Promise<boolean> {
     console.error(`Couldn't revoke access for Calendar account ${deleted.id}:`, error);
   }
   return true;
+}
+
+/** Thrown when an Event nexo may not change is asked to be changed. */
+export class NotEditableError extends Error {
+  constructor(id: string) {
+    super(`nexo may not change the Event ${id}.`);
+    this.name = "NotEditableError";
+  }
+}
+
+/**
+ * One cached Event of a Calendar, which must be one nexo may change. Throws
+ * NotEditableError for any other, or one that is not cached.
+ */
+export async function editableEvent(calendarId: string, googleEventId: string): Promise<OutsideEvent> {
+  const [row] = (await calendarRows()).filter(({ calendar }) => calendar.id === calendarId);
+  const event = row && (JSON.parse(row.calendar.events) as OutsideEvent[]).find((other) => other.id === googleEventId);
+  if (event === undefined || event.allDay || event.editable !== true) {
+    throw new NotEditableError(googleEventId);
+  }
+  return event;
+}
+
+/** Replaces one cached Event with what Google now says, or drops it (null). */
+export async function recordEvent(calendarId: string, googleEventId: string, now: GoogleEvent | null): Promise<void> {
+  const [row] = (await calendarRows()).filter(({ calendar }) => calendar.id === calendarId);
+  if (row === undefined) {
+    return;
+  }
+  const replacement = now === null ? null : fromGoogle(now);
+  const kept = (JSON.parse(row.calendar.events) as OutsideEvent[]).flatMap((event) =>
+    event.id !== googleEventId ? [event] : replacement === null ? [] : [replacement],
+  );
+  await getDb()
+    .update(accountCalendars)
+    .set({ events: JSON.stringify(kept) })
+    .where(eq(accountCalendars.id, calendarId));
 }
 
 /** The cached Events of every account Calendar, on or off, within the range. */

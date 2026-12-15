@@ -30,6 +30,7 @@ export { NEXO_CALENDAR_ID };
 export {
   ConnectAccountError,
   GoogleWriteError,
+  NotEditableError,
   NotWritableError,
   type AccountCalendar,
   type ConnectFailure,
@@ -47,6 +48,7 @@ export {
   TaskNotTimedError,
 } from "./pushing";
 export type { PushedItem } from "./links";
+export { changeGoogleEvent, removeGoogleEvent } from "./owned";
 
 export type NexoCalendar = {
   kind: "nexo";

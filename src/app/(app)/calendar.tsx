@@ -14,6 +14,7 @@ import { NEXO_CALENDAR_ID, NEXO_COLOUR, type CalendarColour } from "@/calendar/c
 import { pickTarget, pushTargets } from "@/calendar/push";
 import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
+import type { ExternalEvent } from "@/calendars/calendars";
 import type { TaskPlan, TodayTask } from "@/tasks/tasks";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
@@ -24,6 +25,7 @@ import {
   eventsOfDay,
   heldId,
   heldTaskPlan,
+  heldTimes,
   useEventDrag,
 } from "./calendar-events";
 import { loadEvents } from "./calendar-actions";
@@ -90,6 +92,9 @@ export function Calendar() {
   const [pending, setPending] = useState<
     | { kind: "move"; event: CalendarEvent; times: EventTimes }
     | { kind: "delete"; event: CalendarEvent }
+    // A Google Event the owner organises, moved or deleted.
+    | { kind: "google-move"; event: ExternalEvent; times: EventTimes }
+    | { kind: "google-delete"; event: ExternalEvent }
     // A Task given its first time, which could go to Google too.
     | { kind: "task-add"; task: TodayTask; plan: TaskPlan; calendarId: string }
     // A Pushed Task moved, or taken out of the hours.
@@ -112,6 +117,10 @@ export function Calendar() {
         return `Move “${change.event.title}” to ${slot(change.times.day, change.times)} in Google · ${nameOf(calendars.pushedTo("event", change.event.id))}?`;
       case "delete":
         return `Delete “${change.event.title}”? It is also in Google · ${nameOf(calendars.pushedTo("event", change.event.id))}.`;
+      case "google-move":
+        return `Move “${change.event.title}” to ${slot(change.times.day, change.times)} in Google · ${nameOf(change.event.calendarId)}?`;
+      case "google-delete":
+        return `Delete “${change.event.title}” from Google · ${nameOf(change.event.calendarId)}?`;
       case "task-add":
         return `Add “${change.task.title}” to Google · ${nameOf(change.calendarId)}, ${slot(change.plan.plannedDay, change.plan.plannedTime)}?`;
       case "task-move":
@@ -132,6 +141,10 @@ export function Calendar() {
     } else if (pending?.kind === "task-untime") {
       calendarTasks.plan(pending.task.id, pending.plan, alsoInGoogle);
       calendars.markUnpushed({ kind: "task", itemId: pending.task.id });
+    } else if (pending?.kind === "google-move") {
+      calendars.moveGoogleEvent(pending.event, pending.times);
+    } else if (pending?.kind === "google-delete") {
+      calendars.deleteGoogleEvent(pending.event);
     } else if (pending?.kind === "move") {
       calendarEvents.reschedule(pending.event.id, pending.times);
     } else if (pending?.kind === "delete") {
@@ -175,6 +188,12 @@ export function Calendar() {
         setDraft((current) => current && { ...current, ...times });
       } else if (event !== undefined && calendars.pushedTo("event", id) !== undefined) {
         setPending({ kind: "move", event, times });
+      } else if (event === undefined) {
+        // Not one of nexo's: a Google Event the owner organises, which Google must be told about.
+        const outside = calendars.events.find((other) => other.id === id && !other.allDay);
+        if (outside !== undefined) {
+          setPending({ kind: "google-move", event: outside, times });
+        }
       } else {
         calendarEvents.reschedule(id, times);
       }
@@ -240,6 +259,12 @@ export function Calendar() {
 
   const title = rangeTitle(days);
   const zone = ownZone();
+  // A Google Event being dragged, or moved and waiting to be confirmed, shows where it would land.
+  const heldSpan =
+    heldTimes(drag) ?? (pending?.kind === "google-move" ? { id: pending.event.id, times: pending.times } : null);
+  const outsideSpans = days
+    .flatMap((day) => outsideSpansOfDay(day, calendars.events, calendars.isShown, zone))
+    .map((span) => (heldSpan?.id === span.id ? { ...span, ...heldSpan.times } : span));
   const columns = {
     gridTemplateColumns: `44px repeat(${days.length}, minmax(0, 1fr))`,
   };
@@ -316,6 +341,8 @@ export function Calendar() {
             {
               {
                 move: "Move in Google",
+                "google-move": "Move in Google",
+                "google-delete": "Delete in Google",
                 delete: "Delete in both",
                 "task-add": "Add to Google",
                 "task-move": "Move in Google",
@@ -438,7 +465,7 @@ export function Calendar() {
               </div>
               {days.map((day) => {
                 const own = eventsOfDay(day, shownEvents, drag, nexoShown ? draft : null);
-                const outside = outsideSpansOfDay(day, calendars.events, calendars.isShown, zone);
+                const outside = outsideSpans.filter((span) => span.day === day);
                 const timedTasks = tasksOfDay(day, shownTasks, held).hours;
                 // Events, Subscription Events and timed Tasks share the day's width where they overlap.
                 const placed = sideBySide([
@@ -482,6 +509,15 @@ export function Calendar() {
                       hourPx={HOUR_PX}
                       calendars={calendars.calendars}
                       isPast={isPast}
+                      heldId={heldId(drag)}
+                      pendingId={pending?.kind === "google-move" ? pending.event.id : null}
+                      onPress={pressEvent}
+                      onDelete={(span) => {
+                        const outside = calendars.events.find((other) => other.id === span.id && !other.allDay);
+                        if (outside !== undefined) {
+                          setPending({ kind: "google-delete", event: outside });
+                        }
+                      }}
                     />
                     <DayEvents
                       events={own}

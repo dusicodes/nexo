@@ -71,6 +71,10 @@ export const heldId = (drag: Drag | null): string | null =>
         ? drag.task.id
         : drag.event.id;
 
+/** Where a drag of an Event (or an outside Event nexo may change) has taken it, by id. */
+export const heldTimes = (drag: Drag | null): { id: string; times: EventTimes } | null =>
+  drag !== null && (drag.kind === "move" || drag.kind === "resize") ? { id: drag.event.id, times: drag.times } : null;
+
 /** Where a drag has taken each Task it holds, keyed by id, for the grid to draw. */
 export const heldTaskPlan = (drag: Drag | null): { id: string; plan: TaskPlan } | null =>
   drag !== null && isTaskDrag(drag) ? { id: drag.task.id, plan: drag.plan } : null;

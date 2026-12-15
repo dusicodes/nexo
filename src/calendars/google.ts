@@ -68,6 +68,13 @@ export type GoogleEvent = {
   location?: string;
   start?: GoogleTime;
   end?: GoogleTime;
+  organizer?: { self?: boolean };
+  creator?: { self?: boolean };
+  /** Everyone invited; an Event with no one but the owner may have just their own entry. */
+  attendees?: { self?: boolean; email?: string }[];
+  recurrence?: string[];
+  /** Set on one occurrence of a repeating Event. */
+  recurringEventId?: string;
 };
 
 /** Where to send the owner to let nexo read, and write Events to, an account's calendars. */
@@ -192,7 +199,7 @@ export async function patchEvent(
   calendarId: string,
   eventId: string,
   changes: Partial<NewGoogleEvent>,
-): Promise<void> {
+): Promise<GoogleEvent> {
   const path = `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
   const response = await send(`${API}${path}?sendUpdates=none`, {
     method: "PATCH",
@@ -202,6 +209,7 @@ export async function patchEvent(
   if (!response.ok) {
     throw new GoogleRequestError(response.status, path);
   }
+  return (await response.json()) as GoogleEvent;
 }
 
 /** Deletes an Event. */
