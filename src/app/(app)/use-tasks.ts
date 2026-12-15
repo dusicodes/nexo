@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { LocalDate } from "@/tasks/local-date";
 import type { TaskPlan, TodayTask } from "@/tasks/tasks";
-import { completeTask, loadTasksBetween, planTask, reopenTask } from "./today-actions";
+import { planTaskInGoogle, pushTaskToGoogle } from "./calendars-actions";
+import { completeTask, loadTasksBetween, reopenTask } from "./today-actions";
+import { ownZone } from "./use-calendars";
 
 /**
  * The Tasks planned for the days from `from` to `to`, as the Calendar shows
@@ -12,7 +14,12 @@ import { completeTask, loadTasksBetween, planTask, reopenTask } from "./today-ac
  * once and is then saved, in order per Task; a load never undoes a change
  * still being saved, and a failed save reloads, as for Events (use-events.ts).
  */
-export function useCalendarTasks(from: LocalDate | null, to: LocalDate | null) {
+export function useCalendarTasks(
+  from: LocalDate | null,
+  to: LocalDate | null,
+  /** Called when a Task has been written to a Google Calendar (nexo's id for it). */
+  onPushed: (taskId: string, calendarId: string) => void = () => undefined,
+) {
   const [tasks, setTasks] = useState<TodayTask[]>([]);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -69,10 +76,39 @@ export function useCalendarTasks(from: LocalDate | null, to: LocalDate | null) {
     setTasks((shown) => shown.map((task) => (task.id === id ? { ...task, ...changed } : task)));
 
   /** Gives a Task a new Planned day and time; a Task moved off the shown days stays until reload. */
-  const plan = (id: string, { plannedDay, plannedTime }: TaskPlan) => {
+  const plan = (id: string, { plannedDay, plannedTime }: TaskPlan, alsoInGoogle = false) => {
     setError(null);
     change(id, { plannedDay, plannedTime });
-    enqueue(id, () => planTask(id, { plannedDay, plannedTime }), "Couldn't move that Task.");
+    enqueue(id, () => planTaskInGoogle(id, { plannedDay, plannedTime }, ownZone(), alsoInGoogle), "Couldn't move that Task.");
+  };
+
+  /** Writes a timed Task to a Google Calendar the owner confirmed. */
+  const push = (task: TodayTask, calendarId: string) => {
+    setError(null);
+    pushTaskToGoogle(task.id, calendarId, ownZone()).then(
+      (result) =>
+        result.ok
+          ? onPushed(task.id, calendarId)
+          : setError(`Kept "${task.title}" in nexo, but Google did not take it. Add it to Google again to retry.`),
+      () => setError(`Kept "${task.title}" in nexo, but Google did not take it. Add it to Google again to retry.`),
+    );
+  };
+
+  /** Gives a Task its first time, then writes it to a Google Calendar the owner confirmed. */
+  const planAndPush = (task: TodayTask, newPlan: TaskPlan, calendarId: string) => {
+    plan(task.id, newPlan);
+    enqueue(
+      task.id,
+      async () => {
+        const result = await pushTaskToGoogle(task.id, calendarId, ownZone());
+        if (result.ok) {
+          onPushed(task.id, calendarId);
+        } else {
+          setError(`Kept "${task.title}" in nexo, but Google did not take it. Add it to Google again to retry.`);
+        }
+      },
+      "Couldn't add that Task to Google.",
+    );
   };
 
   /** Ticks a Task done on `today`, or reopens it. */
@@ -86,5 +122,5 @@ export function useCalendarTasks(from: LocalDate | null, to: LocalDate | null) {
     );
   };
 
-  return { tasks, error, plan, setDone };
+  return { tasks, error, plan, push, planAndPush, setDone };
 }

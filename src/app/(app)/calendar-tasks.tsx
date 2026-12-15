@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { placeTasks } from "@/calendar/task-times";
+import type { CalendarColour } from "@/calendar/colours";
 import { toMinutes, type Placement } from "@/calendar/times";
 import type { LocalDate } from "@/tasks/local-date";
 import { writePlannedTime, type PlannedTime } from "@/tasks/planned-time";
@@ -125,11 +126,22 @@ export function DayTasks({
   isPast,
   onPress,
   onDone,
+  colourOf,
+  pushTarget,
+  pendingId,
+  onPush,
 }: TaskProps & {
   tasks: (TodayTask & { plannedTime: PlannedTime })[];
   placed: Map<string, Placement>;
   hourPx: number;
   isPast: (task: TodayTask & { plannedTime: PlannedTime }) => boolean;
+  /** The colour of the Google Calendar a Pushed Task was pushed to; null for one that is only in nexo. */
+  colourOf: (task: TodayTask) => CalendarColour | null;
+  /** Where "Add to Google" would put a timed Task that is only in nexo; null when it is pushed already or nothing qualifies. */
+  pushTarget: (task: TodayTask) => { name: string } | null;
+  /** The Pushed Task whose change waits for the owner to confirm it in Google; drawn pencilled in. */
+  pendingId: string | null;
+  onPush: (task: TodayTask) => void;
 }) {
   return tasks.map((task) => {
     const { start, end } = task.plannedTime;
@@ -138,16 +150,21 @@ export function DayTasks({
     const height = Math.max(((toMinutes(end) - toMinutes(start)) / 60) * hourPx, 18) - 2;
     const done = task.completedDay !== null;
     const time = writePlannedTime(task.plannedTime);
+    const colour = colourOf(task);
+    const target = pushTarget(task);
     return (
       <div
         key={task.id}
         role="group"
         aria-label={`Task: ${task.title}, ${time}`}
         title="Task · drag to move, drag the bottom edge to change its length"
+        data-calendar-colour={colour ?? undefined}
         className={cn(
-          "absolute flex cursor-grab touch-none items-start gap-1.5 overflow-hidden rounded-lg border-[1.5px] border-foreground/35 bg-background px-[7px] py-[3px] text-[12.5px] leading-[1.3] select-none",
+          "group/task absolute flex cursor-grab touch-none items-start gap-1.5 overflow-hidden rounded-lg border-[1.5px] bg-background px-[7px] py-[3px] text-[12.5px] leading-[1.3] select-none",
+          colour === null ? "border-foreground/35" : "border-(--calendar)",
           heldId === task.id && "z-20 cursor-grabbing shadow-[0_10px_26px_var(--panel-shadow)]",
           heldId !== task.id && isPast(task) && "opacity-55",
+          pendingId === task.id && "opacity-70 outline-1 outline-dashed outline-foreground",
         )}
         style={{
           top,
@@ -166,6 +183,18 @@ export function DayTasks({
             <span className="block truncate font-serif text-[11.5px] italic tabular-nums">{time}</span>
           )}
         </div>
+        {target !== null && (
+          <button
+            type="button"
+            aria-label={`Add ${task.title} to Google · ${target.name}`}
+            title={`Add to Google · ${target.name}`}
+            className="absolute top-px right-[5px] text-sm text-foreground opacity-0 transition-opacity group-hover/task:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:outline-none"
+            onPointerDown={(pointer) => pointer.stopPropagation()}
+            onClick={() => onPush(task)}
+          >
+            ↗
+          </button>
+        )}
         <span
           aria-hidden="true"
           className="absolute inset-x-0 bottom-0 h-[7px] cursor-ns-resize"

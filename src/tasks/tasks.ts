@@ -119,6 +119,15 @@ export async function add(
   return toTodayTask(created);
 }
 
+/** One Task by id. */
+export async function get(id: string): Promise<TodayTask> {
+  const [row] = await getDb().select().from(tasks).where(eq(tasks.id, id));
+  if (row === undefined) {
+    throw new TaskNotFoundError(id);
+  }
+  return toTodayTask(row);
+}
+
 /** A Task as `today` lists it, flagged when it is a Carried-over Task. */
 export type TodayListing = TodayTask & { carriedOver: boolean };
 

@@ -1,4 +1,5 @@
 import * as events from "@/events/events";
+import * as tasks from "@/tasks/tasks";
 import { toGoogleTimes } from "@/calendar/push";
 import * as accounts from "./accounts";
 import * as google from "./google";
@@ -107,6 +108,120 @@ export async function removeEvent(input: { eventId: string; alsoInGoogle: boolea
   }
   const snapshot = await events.delete(input.eventId);
   await links.remove("event", input.eventId);
+  return snapshot;
+}
+
+/** Thrown when a Task without a Planned time is pushed: only a timed Task has a place in the Calendar's hours. */
+export class TaskNotTimedError extends Error {
+  constructor(id: string) {
+    super(`The Task ${id} has no Planned time.`);
+    this.name = "TaskNotTimedError";
+  }
+}
+
+/** Thrown when a change would reach Google but the owner has not confirmed it there. */
+export class ConfirmationNeededError extends Error {
+  constructor(id: string) {
+    super(`Changing ${id} changes Google, which needs the owner's confirmation.`);
+    this.name = "ConfirmationNeededError";
+  }
+}
+
+/** A Task's Planned day and time as an Event's day, start and end. */
+function taskTimes(task: tasks.TodayTask, plan: tasks.TaskPlan = task): events.EventTimes | null {
+  return plan.plannedTime === null ? null : { day: plan.plannedDay, ...plan.plannedTime };
+}
+
+/** Writes a timed Task to a Google Calendar, in the owner's zone, and links the two. */
+export async function pushTask(input: { taskId: string; calendarId: string; zone: string }): Promise<void> {
+  const task = await tasks.get(input.taskId);
+  const times = taskTimes(task);
+  if (times === null) {
+    throw new TaskNotTimedError(task.id);
+  }
+  if (await links.find("task", task.id)) {
+    throw new AlreadyPushedError(task.id);
+  }
+  const target = await accounts.writer(input.calendarId);
+  let created: google.GoogleEvent;
+  try {
+    created = await google.insertEvent(target.bearer, target.googleId, {
+      summary: task.title,
+      ...toGoogleTimes(times, input.zone),
+    });
+  } catch (error) {
+    throw new accounts.GoogleWriteError({ cause: error });
+  }
+  await links.add({
+    kind: "task",
+    itemId: task.id,
+    calendarId: input.calendarId,
+    googleEventId: created.id,
+    zone: input.zone,
+  });
+}
+
+/**
+ * Gives a Task a new Planned day and time. A Pushed Task's Google Event moves
+ * first; Google refusing leaves the Task where it was. Clearing the time takes
+ * the Task out of the Calendar's hours, so its Google Event is deleted when
+ * `alsoInGoogle` says so, and otherwise stays as an ordinary Google Event.
+ * A Pushed Task is only changed when `confirmed`: the owner confirmed it in
+ * Google (principle 6), which only the Calendar asks for.
+ */
+export async function planTask(input: {
+  taskId: string;
+  plan: tasks.TaskPlan;
+  zone: string;
+  confirmed?: boolean;
+  alsoInGoogle?: boolean;
+}): Promise<tasks.TodayTask> {
+  const task = await tasks.get(input.taskId);
+  const link = await links.find("task", task.id);
+  if (link !== undefined && !input.confirmed) {
+    throw new ConfirmationNeededError(task.id);
+  }
+  if (link !== undefined) {
+    const times = taskTimes(task, input.plan);
+    const target = await accounts.writer(link.calendarId);
+    try {
+      if (times === null) {
+        if (input.alsoInGoogle) {
+          await google.deleteEvent(target.bearer, target.googleId, link.googleEventId);
+        }
+        await links.remove("task", task.id);
+      } else {
+        await google.patchEvent(target.bearer, target.googleId, link.googleEventId, {
+          summary: task.title,
+          ...toGoogleTimes(times, input.zone),
+        });
+        await links.setZone("task", task.id, input.zone);
+      }
+    } catch (error) {
+      if (!google.isGone(error)) {
+        throw new accounts.GoogleWriteError({ cause: error });
+      }
+      await links.remove("task", task.id);
+    }
+  }
+  return tasks.plan(task.id, input.plan);
+}
+
+/** Deletes a Task, and its Google Event too when `alsoInGoogle` says so (Google first). Returns the snapshot Undo needs. */
+export async function removeTask(input: { taskId: string; alsoInGoogle: boolean }): Promise<tasks.TaskSnapshot> {
+  const link = await links.find("task", input.taskId);
+  if (link !== undefined && input.alsoInGoogle) {
+    const target = await accounts.writer(link.calendarId);
+    try {
+      await google.deleteEvent(target.bearer, target.googleId, link.googleEventId);
+    } catch (error) {
+      if (!google.isGone(error)) {
+        throw new accounts.GoogleWriteError({ cause: error });
+      }
+    }
+  }
+  const snapshot = await tasks.delete(input.taskId);
+  await links.remove("task", input.taskId);
   return snapshot;
 }
 

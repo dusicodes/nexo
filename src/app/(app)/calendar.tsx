@@ -14,6 +14,7 @@ import { NEXO_CALENDAR_ID, NEXO_COLOUR, type CalendarColour } from "@/calendar/c
 import { pickTarget, pushTargets } from "@/calendar/push";
 import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
+import type { TaskPlan, TodayTask } from "@/tasks/tasks";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
   DAY_HOURS,
@@ -72,6 +73,11 @@ export function Calendar() {
     days?.[days.length - 1] ?? null,
     (eventId, calendarId) => calendars.markPushed({ kind: "event", itemId: eventId, calendarId }),
   );
+  const calendarTasks = useCalendarTasks(
+    days?.[0] ?? null,
+    days?.[days.length - 1] ?? null,
+    (taskId, calendarId) => calendars.markPushed({ kind: "task", itemId: taskId, calendarId }),
+  );
   const nexoShown = calendars.isShown(NEXO_CALENDAR_ID);
   const nexoColour =
     calendars.calendars?.find((calendar) => calendar.id === NEXO_CALENDAR_ID)?.colour ?? NEXO_COLOUR;
@@ -82,7 +88,13 @@ export function Calendar() {
 
   // A change to a Pushed Event that waits for the owner to confirm it in Google (principle 6).
   const [pending, setPending] = useState<
-    { kind: "move"; event: CalendarEvent; times: EventTimes } | { kind: "delete"; event: CalendarEvent } | null
+    | { kind: "move"; event: CalendarEvent; times: EventTimes }
+    | { kind: "delete"; event: CalendarEvent }
+    // A Task given its first time, which could go to Google too.
+    | { kind: "task-add"; task: TodayTask; plan: TaskPlan; calendarId: string }
+    // A Pushed Task moved, or taken out of the hours.
+    | { kind: "task-move" | "task-untime"; task: TodayTask; plan: TaskPlan }
+    | null
   >(null);
   const shownEvents = calendarEvents.events
     .filter((event) => calendars.isShown(calendarOfEvent(event)))
@@ -92,8 +104,35 @@ export function Calendar() {
     calendars.calendars?.find((calendar) => calendar.id === calendarId)?.name ?? "Google";
   const deleteEvent = (event: CalendarEvent) =>
     calendars.pushedTo("event", event.id) === undefined ? calendarEvents.remove(event.id) : setPending({ kind: "delete", event });
+  const slot = (day: LocalDate, time: { start: string; end: string } | null) =>
+    `${format(day, { weekday: "short", day: "numeric", month: "short" })}${time === null ? "" : ` ${time.start}–${time.end}`}`;
+  const pendingMessage = (change: NonNullable<typeof pending>) => {
+    switch (change.kind) {
+      case "move":
+        return `Move “${change.event.title}” to ${slot(change.times.day, change.times)} in Google · ${nameOf(calendars.pushedTo("event", change.event.id))}?`;
+      case "delete":
+        return `Delete “${change.event.title}”? It is also in Google · ${nameOf(calendars.pushedTo("event", change.event.id))}.`;
+      case "task-add":
+        return `Add “${change.task.title}” to Google · ${nameOf(change.calendarId)}, ${slot(change.plan.plannedDay, change.plan.plannedTime)}?`;
+      case "task-move":
+        return `Move “${change.task.title}” to ${slot(change.plan.plannedDay, change.plan.plannedTime)} in Google · ${nameOf(calendars.pushedTo("task", change.task.id))}?`;
+      case "task-untime":
+        return `“${change.task.title}” loses its time. Delete it from Google · ${nameOf(calendars.pushedTo("task", change.task.id))} too?`;
+    }
+  };
   const confirmPending = (alsoInGoogle = true) => {
-    if (pending?.kind === "move") {
+    if (pending?.kind === "task-add") {
+      if (alsoInGoogle) {
+        calendarTasks.planAndPush(pending.task, pending.plan, pending.calendarId);
+      } else {
+        calendarTasks.plan(pending.task.id, pending.plan);
+      }
+    } else if (pending?.kind === "task-move") {
+      calendarTasks.plan(pending.task.id, pending.plan);
+    } else if (pending?.kind === "task-untime") {
+      calendarTasks.plan(pending.task.id, pending.plan, alsoInGoogle);
+      calendars.markUnpushed({ kind: "task", itemId: pending.task.id });
+    } else if (pending?.kind === "move") {
       calendarEvents.reschedule(pending.event.id, pending.times);
     } else if (pending?.kind === "delete") {
       calendarEvents.remove(pending.event.id, alsoInGoogle);
@@ -109,11 +148,17 @@ export function Calendar() {
     document.addEventListener("keydown", cancel);
     return () => document.removeEventListener("keydown", cancel);
   }, [pending]);
+  // A Pushed Task belongs to the Google Calendar it was pushed to, as a Pushed Event does.
+  const shownTasks = calendarTasks.tasks.filter((task) => {
+    const to = calendars.pushedTo("task", task.id);
+    return to === undefined || calendars.isShown(to);
+  });
+  const colourOfTask = (task: TodayTask) =>
+    calendars.calendars?.find((calendar) => calendar.id === calendars.pushedTo("task", task.id))?.colour ?? null;
   const targets = pushTargets(calendars.calendars ?? []);
   // Where the new Event being named would go: a Google Calendar the owner confirms with Enter, or nowhere (nexo only).
   const [draftPush, setDraftPush] = useState<string | null>(null);
   const draftTarget = targets.find((calendar) => calendar.id === draftPush) ?? null;
-  const calendarTasks = useCalendarTasks(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -134,7 +179,21 @@ export function Calendar() {
         calendarEvents.reschedule(id, times);
       }
     },
-    onPlanTask: calendarTasks.plan,
+    onPlanTask: (id, plan) => {
+      const task = calendarTasks.tasks.find((other) => other.id === id);
+      if (task === undefined) {
+        return;
+      }
+      const target = pickTarget(calendars.calendars ?? []);
+      if (calendars.pushedTo("task", id) !== undefined) {
+        // A Pushed Task's Google Event moves with it, once the owner confirms.
+        setPending({ kind: plan.plannedTime === null ? "task-untime" : "task-move", task, plan });
+      } else if (task.plannedTime === null && plan.plannedTime !== null && target !== null) {
+        setPending({ kind: "task-add", task, plan, calendarId: target.id });
+      } else {
+        calendarTasks.plan(id, plan);
+      }
+    },
   });
 
   const stopRenaming = () => {
@@ -155,7 +214,9 @@ export function Calendar() {
     today !== null &&
     now !== null &&
     (day < today || (day === today && toMinutes(end) <= now));
-  const held = heldTaskPlan(drag);
+  const held =
+    heldTaskPlan(drag) ??
+    (pending !== null && "plan" in pending ? { id: pending.task.id, plan: pending.plan } : null);
   const taskProps = {
     heldId: heldId(drag),
     onPress: pressTask,
@@ -245,26 +306,30 @@ export function Calendar() {
           aria-label="Confirm the change in Google"
           className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-serif text-sm text-muted-foreground italic"
         >
-          <span>
-            {pending.kind === "move"
-              ? `Move “${pending.event.title}” to ${format(pending.times.day, { weekday: "short", day: "numeric", month: "short" })} ${pending.times.start}–${pending.times.end} in Google · ${nameOf(calendars.pushedTo("event", pending.event.id))}?`
-              : `Delete “${pending.event.title}”? It is also in Google · ${nameOf(calendars.pushedTo("event", pending.event.id))}.`}
-          </span>
+          <span>{pendingMessage(pending)}</span>
           <button
             type="button"
             autoFocus
             className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => confirmPending(true)}
           >
-            {pending.kind === "move" ? "Move in Google" : "Delete in both"}
+            {
+              {
+                move: "Move in Google",
+                delete: "Delete in both",
+                "task-add": "Add to Google",
+                "task-move": "Move in Google",
+                "task-untime": "Delete in Google too",
+              }[pending.kind]
+            }
           </button>
-          {pending.kind === "delete" && (
+          {(pending.kind === "delete" || pending.kind === "task-untime" || pending.kind === "task-add") && (
             <button
               type="button"
               className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => confirmPending(false)}
             >
-              Delete here, keep in Google
+              {pending.kind === "task-add" ? "Keep in nexo only" : pending.kind === "delete" ? "Delete here, keep in Google" : "Keep in Google"}
             </button>
           )}
           <button
@@ -345,8 +410,8 @@ export function Calendar() {
               >
                 <AllDayEvents day={day} calendars={calendars} />
                 <StripTasks
-                  tasks={tasksOfDay(day, calendarTasks.tasks, held).strip}
-                  leaving={leavingStrip(day, calendarTasks.tasks, held)}
+                  tasks={tasksOfDay(day, shownTasks, held).strip}
+                  leaving={leavingStrip(day, shownTasks, held)}
                   {...taskProps}
                 />
               </div>
@@ -374,7 +439,7 @@ export function Calendar() {
               {days.map((day) => {
                 const own = eventsOfDay(day, shownEvents, drag, nexoShown ? draft : null);
                 const outside = outsideSpansOfDay(day, calendars.events, calendars.isShown, zone);
-                const timedTasks = tasksOfDay(day, calendarTasks.tasks, held).hours;
+                const timedTasks = tasksOfDay(day, shownTasks, held).hours;
                 // Events, Subscription Events and timed Tasks share the day's width where they overlap.
                 const placed = sideBySide([
                   ...own,
@@ -452,6 +517,19 @@ export function Calendar() {
                       placed={placed}
                       hourPx={HOUR_PX}
                       isPast={(task) => isPast({ day: task.plannedDay, end: task.plannedTime.end })}
+                      colourOf={colourOfTask}
+                      pushTarget={(task) =>
+                        calendars.pushedTo("task", task.id) === undefined && task.plannedTime !== null
+                          ? (pickTarget(calendars.calendars ?? []) ?? null)
+                          : null
+                      }
+                      pendingId={pending !== null && "plan" in pending ? pending.task.id : null}
+                      onPush={(task) => {
+                        const target = pickTarget(calendars.calendars ?? []);
+                        if (target !== null) {
+                          calendarTasks.push(task, target.id);
+                        }
+                      }}
                       {...taskProps}
                     />
                   </div>
