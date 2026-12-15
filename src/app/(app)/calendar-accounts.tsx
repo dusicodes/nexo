@@ -17,6 +17,8 @@ export const CONNECT_URL = "/api/calendar-accounts/google/connect";
 
 export const OUTCOME: Record<ConnectOutcome, string> = {
   connected: "Connected.",
+  "connected-read-only":
+    "Connected, but read-only: nexo can't add Events to it. Connect it again and tick the box to allow writing.",
   denied: "Nothing was connected.",
   "not-allowed": "nexo needs permission to see your calendars. Connect again and tick that box.",
   failed: "Couldn't connect that account. Try again in a moment.",
@@ -50,7 +52,7 @@ export function AccountChip({
 }) {
   /** The Calendar whose colour swatches are open in the menu. */
   const [colouring, setColouring] = useState<string | null>(null);
-  const { accountId, account, accountShown, reconnect } = calendars[0];
+  const { accountId, account, accountShown, reconnect, canWrite } = calendars[0];
   const colours = [...new Set(calendars.map((calendar) => calendar.colour))].slice(0, 3);
   return (
     // Not positioned on a phone, so the menu hangs from the list and stays on screen.
@@ -137,6 +139,11 @@ export function AccountChip({
             {reconnect && (
               <a href={CONNECT_URL} className="text-link hover:text-link-hover">
                 Connect again
+              </a>
+            )}
+            {!reconnect && !canWrite && (
+              <a href={CONNECT_URL} className="text-link hover:text-link-hover">
+                Reconnect to allow writing
               </a>
             )}
             <button

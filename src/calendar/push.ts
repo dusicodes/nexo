@@ -28,15 +28,20 @@ export function toGoogleTimes(
 }
 
 /**
- * Where a new item goes by default: the first Google Calendar, in account
- * order, that is switched on, that nexo may write to, and whose account is not
- * waiting to be connected again. Null means it stays in nexo only.
+ * The Google Calendars a new item could go to, in account order: switched on,
+ * written to by nexo, and in an account that is not waiting to be connected again.
+ */
+export function pushTargets(calendars: OwnerCalendar[]): AccountCalendar[] {
+  return calendars.filter(
+    (calendar): calendar is AccountCalendar =>
+      calendar.kind === "account" && isVisible(calendar) && calendar.writable && !calendar.reconnect,
+  );
+}
+
+/**
+ * Where a new item goes by default: the first of the targets. Null means no
+ * Google Calendar qualifies, so it stays in nexo only.
  */
 export function pickTarget(calendars: OwnerCalendar[]): AccountCalendar | null {
-  return (
-    calendars.find(
-      (calendar): calendar is AccountCalendar =>
-        calendar.kind === "account" && isVisible(calendar) && calendar.writable && !calendar.reconnect,
-    ) ?? null
-  );
+  return pushTargets(calendars)[0] ?? null;
 }

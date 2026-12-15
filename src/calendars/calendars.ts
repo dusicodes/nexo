@@ -328,8 +328,8 @@ export async function unsubscribe(id: string): Promise<void> {
 }
 
 /** Connects a Google account from the code its consent screen gave back. */
-export async function connectAccount(input: { code: string; redirectUri: string }): Promise<void> {
-  await accounts.connect(input);
+export async function connectAccount(input: { code: string; redirectUri: string }): Promise<{ canWrite: boolean }> {
+  return accounts.connect(input);
 }
 
 /** Switches every Calendar of a Google account on or off at once, keeping each one's own switch. */

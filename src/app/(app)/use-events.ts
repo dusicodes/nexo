@@ -5,12 +5,15 @@ import type { CalendarEvent, EventSnapshot, EventTimes } from "@/events/events";
 import type { LocalDate } from "@/tasks/local-date";
 import {
   addEvent,
+  addEventAndPush,
   deleteEvent,
   loadEvents,
   renameEvent,
   rescheduleEvent,
   restoreEvent,
 } from "./calendar-actions";
+import { pushEventToGoogle, type PushResult } from "./calendars-actions";
+import { ownZone } from "./use-calendars";
 
 /** How long the "Event deleted · Undo" toast stays up. */
 const UNDO_MS = 5_000;
@@ -30,7 +33,12 @@ export type Undoable = { snapshot: Promise<EventSnapshot> };
  * saved. When a save fails, the page cannot know what the
  * server holds, so it reloads the Events rather than rolling back by guesswork.
  */
-export function useEvents(from: LocalDate | null, to: LocalDate | null) {
+export function useEvents(
+  from: LocalDate | null,
+  to: LocalDate | null,
+  /** Called when an Event has been written to a Google Calendar (nexo's id for it). */
+  onPushed: (eventId: string, calendarId: string) => void = () => undefined,
+) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +113,10 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
       shown.map((event) => (event.id === id ? { ...event, ...changed } : event)),
     );
 
-  const add = (title: string, { day, start, end }: EventTimes) => {
+  const notPushed = (title: string) =>
+    setError(`Saved "${title}" in nexo, but Google did not take it. Add it to Google again to retry.`);
+
+  const add = (title: string, { day, start, end }: EventTimes, calendarId?: string) => {
     if (title.trim() === "") {
       return;
     }
@@ -113,18 +124,37 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
     const placeholderId = `${SAVING}${crypto.randomUUID()}`;
     setError(null);
     setEvents((shown) => [...shown, { id: placeholderId, title: title.trim(), ...times }]);
-    track(placeholderId, addEvent(title, times)).then(
-      (saved) =>
+    const save: Promise<{ event: CalendarEvent; push: PushResult | null }> =
+      calendarId === undefined
+        ? addEvent(title, times).then((event) => ({ event, push: null }))
+        : addEventAndPush(title, times, calendarId, ownZone());
+    track(placeholderId, save).then(
+      ({ event: saved, push }) => {
         // A load may already have brought the saved Event; keep one copy.
         setEvents((shown) =>
           shown.flatMap((event) =>
             event.id === placeholderId ? [saved] : event.id === saved.id ? [] : [event],
           ),
-        ),
+        );
+        if (push?.ok && calendarId !== undefined) {
+          onPushed(saved.id, calendarId);
+        } else if (push !== null && !push.ok) {
+          notPushed(saved.title);
+        }
+      },
       () => {
         setEvents((shown) => shown.filter((event) => event.id !== placeholderId));
         setError("Couldn't save that Event. Try again.");
       },
+    );
+  };
+
+  /** Writes an Event already in nexo to a Google Calendar the owner confirmed. */
+  const push = (event: CalendarEvent, calendarId: string) => {
+    setError(null);
+    pushEventToGoogle(event.id, calendarId, ownZone()).then(
+      (result) => (result.ok ? onPushed(event.id, calendarId) : notPushed(event.title)),
+      () => notPushed(event.title),
     );
   };
 
@@ -162,5 +192,5 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
     );
   };
 
-  return { events, error, undoable, add, rename, reschedule, remove, undo };
+  return { events, error, undoable, add, push, rename, reschedule, remove, undo };
 }

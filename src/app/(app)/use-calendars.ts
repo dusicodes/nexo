@@ -5,11 +5,12 @@ import { addDays } from "@/calendar/days";
 import type { CalendarColour } from "@/calendar/colours";
 import { isVisible } from "@/calendar/visibility";
 import { shownOnce } from "@/calendar/duplicates";
-import type { OwnerCalendar, ExternalEvent } from "@/calendars/calendars";
+import type { OwnerCalendar, ExternalEvent, PushedItem } from "@/calendars/calendars";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
   addSubscription,
   loadCalendars,
+  loadPushed,
   removeCalendarAccount,
   loadExternalEvents,
   recolourCalendar,
@@ -72,6 +73,7 @@ function merge(shown: OwnerCalendar[], refreshed: OwnerCalendar[], disconnected:
 export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
   const [calendars, setCalendars] = useState<OwnerCalendar[] | null>(null);
   const [events, setEvents] = useState<ExternalEvent[]>([]);
+  const [pushed, setPushed] = useState<PushedItem[]>([]);
   const [fetches, setFetches] = useState(0);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +92,18 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
       current = false;
     };
   }, [reloads]);
+
+  // What was pushed to Google, again after each fetch, which may have found Google's side changed.
+  useEffect(() => {
+    let current = true;
+    loadPushed().then(
+      (loaded) => current && setPushed(loaded),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [reloads, fetches]);
 
   useEffect(() => {
     let current = true;
@@ -147,8 +161,16 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     return calendar === undefined ? calendars === null : isVisible(calendar);
   };
 
+  /** The Calendar an Event or Task was pushed to, or undefined when it is local only. */
+  const pushedTo = (kind: PushedItem["kind"], itemId: string) =>
+    pushed.find((item) => item.kind === kind && item.itemId === itemId)?.calendarId;
+
   return {
     calendars,
+    pushedTo,
+    /** Notes that an item was just pushed, before the next load says so. */
+    markPushed: (item: PushedItem) =>
+      setPushed((shown) => [...shown.filter((other) => !(other.kind === item.kind && other.itemId === item.itemId)), item]),
     /** The outside Events of the Calendars shown, one copy of each. */
     events: shownOnce(events, isShown),
     error,

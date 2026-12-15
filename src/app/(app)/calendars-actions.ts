@@ -1,6 +1,7 @@
 "use server";
 
 import * as calendars from "@/calendars/calendars";
+import { EventNotFoundError } from "@/events/events";
 import type { CalendarColour } from "@/calendar/colours";
 import { requireSession } from "./require-session";
 
@@ -119,4 +120,40 @@ export async function loadExternalEvents(
   checkText(from, "A start");
   checkText(to, "An end");
   return calendars.eventsBetween(new Date(from), new Date(to), checkZone(zone));
+}
+
+/** The Events and Tasks pushed to Google, with the Calendar each was pushed to. */
+export async function loadPushed(): Promise<calendars.PushedItem[]> {
+  await requireSession();
+  return calendars.pushed();
+}
+
+/** Why an Event was not written to Google, for the page to say in its own words. */
+export type PushFailure = "not-writable" | "google" | "already-pushed" | "gone";
+
+export type PushResult = { ok: true } | { ok: false; reason: PushFailure };
+
+/** Writes a nexo Event to a Google Calendar the owner chose; the Event stays in nexo whatever happens. */
+export async function pushEventToGoogle(eventId: string, calendarId: string, zone: string): Promise<PushResult> {
+  await requireSession();
+  checkText(eventId, "An id");
+  checkText(calendarId, "An id");
+  try {
+    await calendars.pushEvent({ eventId, calendarId, zone: checkZone(zone) });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof calendars.NotWritableError) {
+      return { ok: false, reason: "not-writable" };
+    }
+    if (error instanceof calendars.GoogleWriteError) {
+      return { ok: false, reason: "google" };
+    }
+    if (error instanceof calendars.AlreadyPushedError) {
+      return { ok: false, reason: "already-pushed" };
+    }
+    if (error instanceof EventNotFoundError) {
+      return { ok: false, reason: "gone" };
+    }
+    throw error;
+  }
 }

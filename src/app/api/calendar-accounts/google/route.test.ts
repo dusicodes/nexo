@@ -3,7 +3,7 @@ import { makeSignature } from "better-auth/crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthTestDatabase } from "@/test/auth-test-database";
-import { fakeGoogle, FULL_SCOPE } from "@/test/fake-google";
+import { fakeGoogle, FULL_SCOPE, READONLY_SCOPE } from "@/test/fake-google";
 
 /**
  * Connecting a Calendar account over HTTP: the real route modules and a real
@@ -18,6 +18,7 @@ describe("connecting a Calendar account", () => {
   let callback: typeof import("./callback/route");
   let calendars: typeof import("@/calendars/calendars");
   let session: string;
+  let google: ReturnType<typeof fakeGoogle>;
 
   useAuthTestDatabase({ baseURL: BASE });
 
@@ -47,10 +48,11 @@ describe("connecting a Calendar account", () => {
 
   beforeEach(async () => {
     session = await signIn();
-    fakeGoogle([
+    google = fakeGoogle([
       {
         code: "school-code",
         refreshToken: "school-refresh",
+        scope: FULL_SCOPE,
         // Not on the sign-in allowlist: connecting is separate from signing in.
         calendars: [{ id: "me@school.test", summary: "me@school.test", primary: true }],
       },
@@ -94,6 +96,18 @@ describe("connecting a Calendar account", () => {
     );
 
     expect(outcome(response)).toBe(`${BASE}/?calendar-account=connected`);
+    expect((await accounts()).map((calendar) => calendar.account)).toEqual(["me@school.test"]);
+  });
+
+  it("says when the account connected read-only, because the owner left writing unticked", async () => {
+    google.accounts[0].scope = READONLY_SCOPE;
+    const { consent, cookie } = await start();
+
+    const response = await callback.GET(
+      get(`${CALLBACK}?code=school-code&state=${consent.searchParams.get("state")}`, cookie),
+    );
+
+    expect(outcome(response)).toBe(`${BASE}/?calendar-account=connected-read-only`);
     expect((await accounts()).map((calendar) => calendar.account)).toEqual(["me@school.test"]);
   });
 

@@ -249,7 +249,7 @@ async function openToken(account: AccountRow): Promise<string> {
  * Connects the Google account behind an OAuth code, or connects it again, and
  * fetches its calendars. Nothing is saved unless the owner let nexo read them.
  */
-export async function connect(input: { code: string; redirectUri: string }): Promise<void> {
+export async function connect(input: { code: string; redirectUri: string }): Promise<{ canWrite: boolean }> {
   let granted: Awaited<ReturnType<typeof google.exchangeCode>>;
   let listed: google.GoogleCalendar[];
   try {
@@ -280,6 +280,7 @@ export async function connect(input: { code: string; redirectUri: string }): Pro
     .returning();
   // With the list already in hand, a connected account always has Calendars to show and disconnect it by.
   await recording(account, () => sync(account, granted.accessToken, listed));
+  return { canWrite };
 }
 
 /** Refreshes under way, by account, so overlapping calls share one. */

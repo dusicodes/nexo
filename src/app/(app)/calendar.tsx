@@ -11,6 +11,7 @@ import {
 } from "@/calendar/days";
 import { dayAgenda, type AgendaEntry } from "@/calendar/agenda";
 import { NEXO_CALENDAR_ID, NEXO_COLOUR, type CalendarColour } from "@/calendar/colours";
+import { pickTarget, pushTargets } from "@/calendar/push";
 import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
@@ -25,7 +26,7 @@ import {
   useEventDrag,
 } from "./calendar-events";
 import { loadEvents } from "./calendar-actions";
-import { loadCalendars, loadExternalEvents } from "./calendars-actions";
+import { loadCalendars, loadExternalEvents, loadPushed } from "./calendars-actions";
 import {
   AllDayEvents,
   CalendarList,
@@ -65,11 +66,24 @@ export function Calendar() {
   const hourScroller = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   const days = today === null ? null : shownDays(view, anchor ?? today);
-  const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const calendars = useCalendars(days?.[0] ?? null, days?.[days.length - 1] ?? null);
+  const calendarEvents = useEvents(
+    days?.[0] ?? null,
+    days?.[days.length - 1] ?? null,
+    (eventId, calendarId) => calendars.markPushed({ kind: "event", itemId: eventId, calendarId }),
+  );
   const nexoShown = calendars.isShown(NEXO_CALENDAR_ID);
   const nexoColour =
     calendars.calendars?.find((calendar) => calendar.id === NEXO_CALENDAR_ID)?.colour ?? NEXO_COLOUR;
+  // A Pushed Event belongs to the Google Calendar it was pushed to: that Calendar's colour and switch are its own.
+  const calendarOfEvent = (event: CalendarEvent) => calendars.pushedTo("event", event.id) ?? NEXO_CALENDAR_ID;
+  const colourOfEvent = (event: CalendarEvent) =>
+    calendars.calendars?.find((calendar) => calendar.id === calendarOfEvent(event))?.colour ?? nexoColour;
+  const shownEvents = calendarEvents.events.filter((event) => calendars.isShown(calendarOfEvent(event)));
+  const targets = pushTargets(calendars.calendars ?? []);
+  // Where the new Event being named would go: a Google Calendar the owner confirms with Enter, or nowhere (nexo only).
+  const [draftPush, setDraftPush] = useState<string | null>(null);
+  const draftTarget = targets.find((calendar) => calendar.id === draftPush) ?? null;
   const calendarTasks = useCalendarTasks(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
@@ -77,6 +91,7 @@ export function Calendar() {
   const { drag, pressHours, pressEvent, pressTask } = useEventDrag({
     onDraw: (times) => {
       setDraft({ title: "", ...times });
+      setDraftPush(pickTarget(calendars.calendars ?? [])?.id ?? null);
       setRenamingId(DRAFT_ID);
     },
     // The new Event, moved before it is named, is not saved until it is.
@@ -91,9 +106,10 @@ export function Calendar() {
     setDraft(null);
     setRenamingId(null);
   };
-  const saveTitle = (event: CalendarEvent, title: string) => {
+  const saveTitle = (event: CalendarEvent, title: string, confirmed: boolean) => {
     if (event.id === DRAFT_ID) {
-      calendarEvents.add(title, event);
+      // Only Enter confirms a write to Google; leaving the field keeps the Event in nexo.
+      calendarEvents.add(title, event, confirmed && draftTarget !== null ? draftTarget.id : undefined);
     } else if (title.trim() !== event.title) {
       calendarEvents.rename(event.id, title);
     }
@@ -187,6 +203,26 @@ export function Calendar() {
 
       <CalendarList calendars={calendars} />
 
+      {draft !== null && targets.length > 0 && (
+        <p className="mt-3 font-serif text-sm text-muted-foreground italic">
+          {draftTarget === null ? "Enter keeps it in nexo only" : `Enter adds it to Google · ${draftTarget.name}`}
+          {" · "}
+          <button
+            type="button"
+            className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            // Keeps the title's focus: pressing here must not end it.
+            onMouseDown={(mouse) => mouse.preventDefault()}
+            onClick={() => {
+              const at = targets.findIndex((calendar) => calendar.id === draftPush);
+              // Through each Google Calendar that qualifies, then nexo only, then round again.
+              setDraftPush(targets[at + 1]?.id ?? (draftPush === null ? targets[0].id : null));
+            }}
+          >
+            {draftTarget === null ? "Add to Google instead" : targets.length > 1 ? "Change" : "Keep in nexo only"}
+          </button>
+        </p>
+      )}
+
       <section aria-label={title} className="mt-7 overflow-x-auto pb-2">
         <div className={cn(view === "week" && "min-w-[600px]")}>
           <div className="grid" style={columns}>
@@ -256,9 +292,7 @@ export function Calendar() {
                 )}
               </div>
               {days.map((day) => {
-                const own = nexoShown
-                  ? eventsOfDay(day, calendarEvents.events, drag, draft)
-                  : [];
+                const own = eventsOfDay(day, shownEvents, drag, nexoShown ? draft : null);
                 const outside = outsideSpansOfDay(day, calendars.events, calendars.isShown, zone);
                 const timedTasks = tasksOfDay(day, calendarTasks.tasks, held).hours;
                 // Events, Subscription Events and timed Tasks share the day's width where they overlap.
@@ -306,7 +340,12 @@ export function Calendar() {
                     />
                     <DayEvents
                       events={own}
-                      colour={nexoColour}
+                      colourOf={colourOfEvent}
+                      pushTarget={(event) =>
+                        calendars.pushedTo("event", event.id) === undefined
+                          ? (pickTarget(calendars.calendars ?? []) ?? null)
+                          : null
+                      }
                       placed={placed}
                       hourPx={HOUR_PX}
                       heldId={heldId(drag)}
@@ -320,6 +359,12 @@ export function Calendar() {
                         setDraft((current) => current && { ...current, title })
                       }
                       onDelete={(event) => calendarEvents.remove(event.id)}
+                      onPush={(event) => {
+                        const target = pickTarget(calendars.calendars ?? []);
+                        if (target !== null) {
+                          calendarEvents.push(event, target.id);
+                        }
+                      }}
                     />
                     <DayTasks
                       tasks={timedTasks}
@@ -406,7 +451,8 @@ export function CalendarSummary() {
       loadEvents(today, today).catch(() => []),
       loadCalendars().catch(() => []),
       loadExternalEvents(start, end, ownZone()).catch(() => []),
-    ]).then(([own, calendars, outside]) => {
+      loadPushed().catch(() => []),
+    ]).then(([own, calendars, outside, pushed]) => {
       if (!current) {
         return;
       }
@@ -416,7 +462,16 @@ export function CalendarSummary() {
       };
       setShown({
         day: today,
-        agenda: dayAgenda(today, own, outside, isShown, ownZone()),
+        agenda: dayAgenda(
+          today,
+          own.map((event) => ({
+            ...event,
+            calendarId: pushed.find((item) => item.kind === "event" && item.itemId === event.id)?.calendarId,
+          })),
+          outside,
+          isShown,
+          ownZone(),
+        ),
         colours: new Map(calendars.map((calendar) => [calendar.id, calendar.colour])),
       });
     });

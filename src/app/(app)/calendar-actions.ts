@@ -1,6 +1,7 @@
 "use server";
 
 import * as events from "@/events/events";
+import { pushEventToGoogle, type PushResult } from "./calendars-actions";
 import { requireSession } from "./require-session";
 
 /**
@@ -35,6 +36,22 @@ export async function addEvent(
   await requireSession();
   checkText(title, "title");
   return events.add({ title, ...checkTimes(times) });
+}
+
+/**
+ * Adds an Event in nexo, then writes it to the Google Calendar the owner
+ * confirmed. When Google does not take it, the Event is still saved, in nexo only.
+ */
+export async function addEventAndPush(
+  title: string,
+  times: events.EventTimes,
+  calendarId: string,
+  zone: string,
+): Promise<{ event: events.CalendarEvent; push: PushResult }> {
+  await requireSession();
+  checkText(title, "title");
+  const event = await events.add({ title, ...checkTimes(times) });
+  return { event, push: await pushEventToGoogle(event.id, calendarId, zone) };
 }
 
 export async function renameEvent(id: string, title: string): Promise<events.CalendarEvent> {
