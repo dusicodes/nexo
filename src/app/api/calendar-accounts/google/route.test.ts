@@ -3,7 +3,7 @@ import { makeSignature } from "better-auth/crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthTestDatabase } from "@/test/auth-test-database";
-import { fakeGoogle, READONLY_SCOPE } from "@/test/fake-google";
+import { fakeGoogle, FULL_SCOPE } from "@/test/fake-google";
 
 /**
  * Connecting a Calendar account over HTTP: the real route modules and a real
@@ -73,12 +73,12 @@ describe("connecting a Calendar account", () => {
   const outcome = (response: Response) => response.headers.get("location");
   const accounts = async () => (await calendars.list()).filter((calendar) => calendar.kind === "account");
 
-  it("asks Google for read-only calendar access that lasts beyond today", async () => {
+  it("asks Google to read and write Events, in access that lasts beyond today", async () => {
     const { consent } = await start();
 
     expect(consent.origin + consent.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
     expect(Object.fromEntries(consent.searchParams)).toMatchObject({
-      scope: READONLY_SCOPE,
+      scope: FULL_SCOPE,
       access_type: "offline",
       redirect_uri: CALLBACK,
       response_type: "code",

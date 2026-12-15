@@ -2,13 +2,19 @@ import { readAuthConfig } from "@/lib/auth-config";
 
 /**
  * The Google adapter for Calendar accounts: the OAuth steps and the two
- * Calendar API reads nexo makes. It only reads (the one scope is
- * calendar.readonly) and runs only on the server, with the same OAuth client
- * as sign-in. Connecting is separate from signing in: it does not go through
+ * Calendar API calls nexo makes. It runs only on the server, with the same
+ * OAuth client as sign-in. Connecting is separate from signing in: it does not go through
  * Better Auth, whose allowlist would refuse a school account.
  */
 
+/** Reading the owner's calendars and their Events. Without it an account cannot be connected. */
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+/**
+ * Creating, changing and deleting Events (not calendars themselves). The
+ * owner may leave it unticked on the consent screen: the account then
+ * connects read-only.
+ */
+export const WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -34,6 +40,8 @@ export type GoogleCalendar = {
   summaryOverride?: string;
   backgroundColor?: string;
   primary?: boolean;
+  /** What the owner may do in it; "owner" and "writer" may change its Events. */
+  accessRole?: string;
 };
 
 type GoogleTime = { date?: string; dateTime?: string };
@@ -49,14 +57,14 @@ export type GoogleEvent = {
   end?: GoogleTime;
 };
 
-/** Where to send the owner to let nexo read an account's calendars. */
+/** Where to send the owner to let nexo read, and write Events to, an account's calendars. */
 export function consentUrl({ state, redirectUri }: { state: string; redirectUri: string }): string {
   const url = new URL(AUTH_URL);
   url.search = new URLSearchParams({
     client_id: readAuthConfig().googleClientId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: CALENDAR_SCOPE,
+    scope: `${CALENDAR_SCOPE} ${WRITE_SCOPE}`,
     // A refresh token, so the Calendars keep refreshing on later days; Google
     // gives one only when it shows the consent screen.
     access_type: "offline",

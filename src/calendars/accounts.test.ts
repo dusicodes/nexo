@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { isVisible } from "@/calendar/visibility";
-import { fakeGoogle, type FakeAccount } from "@/test/fake-google";
+import { fakeGoogle, FULL_SCOPE, type FakeAccount } from "@/test/fake-google";
 import { useTestDatabase } from "@/test/test-database";
 
 type Calendars = typeof import("./calendars");
@@ -115,6 +115,57 @@ describe("Calendar accounts", () => {
         lastDay: "2026-12-25",
       },
     ]);
+  });
+
+  describe("write access", () => {
+    const withRoles = (scope?: string): FakeAccount => {
+      const account = school();
+      account.scope = scope;
+      account.calendars[0].accessRole = "owner";
+      account.calendars[1].accessRole = "reader";
+      return account;
+    };
+    const writing = async () =>
+      (await accountCalendars()).map((calendar) => (calendar.kind === "account" ? calendar.writable : null));
+
+    it("can write to the Calendars Google lets the owner edit, once the owner granted writing", async () => {
+      google = fakeGoogle([withRoles(FULL_SCOPE)]);
+
+      await connect("school-code");
+
+      expect(await writing()).toEqual([true, false]);
+      expect((await accountCalendars()).every((calendar) => calendar.kind === "account" && calendar.canWrite)).toBe(true);
+    });
+
+    it("connects read-only when the owner leaves writing unticked, still showing every Event", async () => {
+      google = fakeGoogle([withRoles()]);
+
+      await connect("school-code");
+
+      expect(await writing()).toEqual([false, false]);
+      expect((await accountCalendars()).some((calendar) => calendar.kind === "account" && calendar.canWrite)).toBe(false);
+      expect(await titles()).toEqual(["Lab: Consensus", "Winter break"]);
+    });
+
+    it("gains writing when the account is connected again with it granted", async () => {
+      google = fakeGoogle([withRoles()]);
+      await connect("school-code");
+
+      google.accounts[0].scope = FULL_SCOPE;
+      await connect("school-code");
+
+      expect(await writing()).toEqual([true, false]);
+    });
+
+    it("follows Google when a Calendar stops being editable", async () => {
+      google = fakeGoogle([withRoles(FULL_SCOPE)]);
+      await connect("school-code");
+
+      google.accounts[0].calendars[0].accessRole = "reader";
+      await calendars.refresh();
+
+      expect(await writing()).toEqual([false, false]);
+    });
   });
 
   it("shows two accounts side by side", async () => {

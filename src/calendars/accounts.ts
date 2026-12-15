@@ -12,7 +12,7 @@ import * as google from "./google";
 /**
  * The Calendar accounts half of the Calendars module (only calendars.ts calls
  * it): connecting Google accounts, keeping a local copy of their calendars'
- * Events, and giving them up. Read-only: nothing here writes to Google.
+ * Events, and giving them up.
  */
 
 export type AccountCalendar = {
@@ -32,6 +32,10 @@ export type AccountCalendar = {
   failing: boolean;
   /** True when Google stopped taking the account's token: it has to be connected again. */
   reconnect: boolean;
+  /** True when the owner let nexo write Events to this account when they connected it. */
+  canWrite: boolean;
+  /** True when nexo may write Events to this Calendar: the account allows it and Google lets the owner edit it. */
+  writable: boolean;
 };
 
 /** Why an account could not be connected. */
@@ -78,6 +82,8 @@ function toCalendar({ calendar, account }: { calendar: CalendarRow; account: Acc
     fetchedAt: account.fetchedAt?.toISOString() ?? null,
     failing: account.needsReconnect || accountFailing || calendar.failedAt !== null,
     reconnect: account.needsReconnect,
+    canWrite: account.canWrite,
+    writable: account.canWrite && calendar.editable,
   };
 }
 
@@ -121,11 +127,21 @@ async function sync(account: AccountRow, bearer: string, listed: google.GoogleCa
   const rows: { id: string; googleId: string }[] = [];
   for (const calendar of listed) {
     const name = calendar.summaryOverride?.trim() || calendar.summary?.trim() || calendar.id;
+    const editable = calendar.accessRole === "owner" || calendar.accessRole === "writer";
     const [row] = await db
       .insert(accountCalendars)
-      .values({ accountId: account.id, googleId: calendar.id, name, colour: nearestColour(calendar.backgroundColor) })
-      // The colour and switch are the owner's from here on; only the name follows Google.
-      .onConflictDoUpdate({ target: [accountCalendars.accountId, accountCalendars.googleId], set: { name } })
+      .values({
+        accountId: account.id,
+        googleId: calendar.id,
+        name,
+        editable,
+        colour: nearestColour(calendar.backgroundColor),
+      })
+      // The colour and switch are the owner's from here on; only the name and what the owner may do follow Google.
+      .onConflictDoUpdate({
+        target: [accountCalendars.accountId, accountCalendars.googleId],
+        set: { name, editable },
+      })
       .returning();
     rows.push(row);
   }
@@ -207,10 +223,15 @@ export async function connect(input: { code: string; redirectUri: string }): Pro
   }
 
   const refreshToken = await symmetricEncrypt({ key: secret(), data: granted.refreshToken });
+  // Google lets the owner untick writing on the consent screen; then the account is read-only.
+  const canWrite = granted.scopes.includes(google.WRITE_SCOPE);
   const [account] = await getDb()
     .insert(calendarAccounts)
-    .values({ email, refreshToken })
-    .onConflictDoUpdate({ target: calendarAccounts.email, set: { refreshToken, needsReconnect: false } })
+    .values({ email, refreshToken, canWrite })
+    .onConflictDoUpdate({
+      target: calendarAccounts.email,
+      set: { refreshToken, canWrite, needsReconnect: false },
+    })
     .returning();
   // With the list already in hand, a connected account always has Calendars to show and disconnect it by.
   await recording(account, () => sync(account, granted.accessToken, listed));

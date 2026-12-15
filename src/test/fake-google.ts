@@ -12,6 +12,8 @@ export type FakeCalendar = {
   summaryOverride?: string;
   backgroundColor?: string;
   primary?: boolean;
+  /** What the owner may do here; "owner" and "writer" can change Events. */
+  accessRole?: "owner" | "writer" | "reader" | "freeBusyReader";
   events?: Record<string, unknown>[];
 };
 
@@ -26,6 +28,9 @@ export type FakeAccount = {
 };
 
 export const READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+export const WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+/** What the owner grants when they leave both boxes ticked on the consent screen. */
+export const FULL_SCOPE = `${READONLY_SCOPE} ${WRITE_SCOPE}`;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
