@@ -8,6 +8,7 @@ import { fromGoogle, overlaps } from "@/calendar/google-events";
 import type { OutsideEvent } from "@/calendar/ics";
 import { readAuthConfig } from "@/lib/auth-config";
 import * as google from "./google";
+import * as links from "./links";
 
 /**
  * The Calendar accounts half of the Calendars module (only calendars.ts calls
@@ -37,6 +38,22 @@ export type AccountCalendar = {
   /** True when nexo may write Events to this Calendar: the account allows it and Google lets the owner edit it. */
   writable: boolean;
 };
+
+/** Thrown when a Calendar cannot be written to: it is not there, read-only, or its account needs reconnecting. */
+export class NotWritableError extends Error {
+  constructor(calendarId: string) {
+    super(`nexo cannot write to the Calendar ${calendarId}.`);
+    this.name = "NotWritableError";
+  }
+}
+
+/** Thrown when Google refused or could not take a write; nothing was written. */
+export class GoogleWriteError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("Google did not take the change.", options);
+    this.name = "GoogleWriteError";
+  }
+}
 
 /** Why an account could not be connected. */
 export type ConnectFailure = Extract<ConnectOutcome, "not-allowed" | "failed">;
@@ -191,6 +208,34 @@ async function recording(account: AccountRow, run: () => Promise<void>): Promise
 
 const secret = () => readAuthConfig().secret;
 
+/** Records that Google stopped taking the account's token, unless the account was connected again meanwhile. */
+async function markRevoked(account: AccountRow): Promise<void> {
+  await getDb()
+    .update(calendarAccounts)
+    .set({ needsReconnect: true })
+    .where(and(eq(calendarAccounts.id, account.id), eq(calendarAccounts.refreshToken, account.refreshToken)));
+}
+
+/**
+ * What a write to one Calendar needs: Google's id for it and a fresh access
+ * token. Refuses a Calendar nexo may not write to. A token Google no longer
+ * takes marks the account to be connected again.
+ */
+export async function writer(calendarId: string): Promise<{ googleId: string; bearer: string }> {
+  const [row] = (await calendarRows()).filter(({ calendar }) => calendar.id === calendarId);
+  if (row === undefined || !row.account.canWrite || !row.calendar.editable || row.account.needsReconnect) {
+    throw new NotWritableError(calendarId);
+  }
+  try {
+    return { googleId: row.calendar.googleId, bearer: await google.accessToken(await openToken(row.account)) };
+  } catch (error) {
+    if (error instanceof google.GoogleAccessRevokedError) {
+      await markRevoked(row.account);
+    }
+    throw new GoogleWriteError({ cause: error });
+  }
+}
+
 /** The account's refresh token; one the app's secret can no longer open counts as revoked. */
 async function openToken(account: AccountRow): Promise<string> {
   try {
@@ -281,8 +326,11 @@ export async function eventsBetween(
   to: Date,
   zone: string,
 ): Promise<(OutsideEvent & { calendarId: string })[]> {
+  const pushed = await links.googleEventIds();
   return (await calendarRows()).flatMap(({ calendar }) =>
     (JSON.parse(calendar.events) as OutsideEvent[])
+      // A Pushed item shows as nexo's own, once: Google's copy of it stays cached but is not listed.
+      .filter((event) => !pushed.has(`${calendar.id}:${event.id}`))
       .filter((event) => overlaps(event, from, to, zone))
       .map((event) => ({ ...event, id: `${calendar.id}:${event.id}`, calendarId: calendar.id })),
   );

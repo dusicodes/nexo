@@ -27,7 +27,15 @@ import * as accounts from "./accounts";
  */
 
 export { NEXO_CALENDAR_ID };
-export { ConnectAccountError, type AccountCalendar, type ConnectFailure } from "./accounts";
+export {
+  ConnectAccountError,
+  GoogleWriteError,
+  NotWritableError,
+  type AccountCalendar,
+  type ConnectFailure,
+} from "./accounts";
+export { AlreadyPushedError, pushEvent, pushed } from "./pushing";
+export type { PushedItem } from "./links";
 
 export type NexoCalendar = {
   kind: "nexo";

@@ -1,3 +1,4 @@
+import type { GoogleWallTime } from "@/calendar/push";
 import { readAuthConfig } from "@/lib/auth-config";
 
 /**
@@ -151,4 +152,24 @@ export function listEvents(bearer: string, calendarId: string, from: Date, to: D
     { singleEvents: "true", maxResults: "2500", timeMin: from.toISOString(), timeMax: to.toISOString() },
     bearer,
   );
+}
+
+/** An Event nexo writes: its title and when, in the owner's zone. */
+export type NewGoogleEvent = { summary: string; start: GoogleWallTime; end: GoogleWallTime };
+
+/**
+ * Creates an Event in a calendar. Google is told not to send anyone an update:
+ * what nexo writes is the owner's own Event, with no guests.
+ */
+export async function insertEvent(bearer: string, calendarId: string, event: NewGoogleEvent): Promise<GoogleEvent> {
+  const path = `/calendars/${encodeURIComponent(calendarId)}/events`;
+  const response = await send(`${API}${path}?sendUpdates=none`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+    body: JSON.stringify(event),
+  });
+  if (!response.ok) {
+    throw new Error(`Google Calendar answered HTTP ${response.status} when writing to ${path}`);
+  }
+  return (await response.json()) as GoogleEvent;
 }
