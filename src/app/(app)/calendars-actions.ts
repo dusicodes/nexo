@@ -145,12 +145,42 @@ export async function changeOwnedGoogleEvent(
   });
 }
 
-/** Deletes a Google Event the owner organises, in Google, once the owner has confirmed it. */
-export async function deleteOwnedGoogleEvent(calendarId: string, googleEventId: string): Promise<void> {
+/**
+ * Deletes a Google Event the owner organises, in Google. `confirmed` says the
+ * owner confirmed it; the Calendars module refuses the delete without it.
+ */
+export async function deleteOwnedGoogleEvent(
+  calendarId: string,
+  googleEventId: string,
+  confirmed: boolean,
+): Promise<void> {
   await requireSession();
   checkText(calendarId, "An id");
   checkText(googleEventId, "An id");
-  await calendars.removeGoogleEvent({ calendarId, googleEventId });
+  await calendars.removeGoogleEvent({ calendarId, googleEventId, confirmed: confirmed === true });
+}
+
+/**
+ * Moves an Event to another Calendar: made there first, then taken out of
+ * where it was. `confirmed` says the owner confirmed it; the Calendars module
+ * refuses the move without it.
+ */
+export async function moveEventToCalendar(
+  from: calendars.EventSource,
+  to: string,
+  zone: string,
+  confirmed: boolean,
+): Promise<calendars.MovedEvent> {
+  await requireSession();
+  checkText(to, "An id");
+  if (typeof from !== "object" || from === null) {
+    throw new Error("The Event to move is needed.");
+  }
+  const source: calendars.EventSource =
+    from.kind === "nexo"
+      ? { kind: "nexo", eventId: String(from.eventId) }
+      : { kind: "google", calendarId: String(from.calendarId), googleEventId: String(from.googleEventId) };
+  return calendars.moveEvent({ from: source, to, zone: checkZone(zone), confirmed: confirmed === true });
 }
 
 /** The Calendar the owner chose for new Events (GLOSSARY.md, Default calendar). */

@@ -35,7 +35,13 @@ export {
   type AccountCalendar,
   type ConnectFailure,
 } from "./accounts";
-export { addGoogleEvent, changeGoogleEvent, removeGoogleEvent } from "./owned";
+export {
+  addGoogleEvent,
+  changeGoogleEvent,
+  ConfirmationNeededError,
+  removeGoogleEvent,
+} from "./owned";
+export { moveEvent, SameCalendarError, type EventSource, type MovedEvent } from "./moving";
 
 export type NexoCalendar = {
   kind: "nexo";

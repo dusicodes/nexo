@@ -7,7 +7,7 @@ import { toGoogleTimes } from "@/calendar/targets";
 import * as accounts from "./accounts";
 import * as google from "./google";
 
-type ExternalEvent = OutsideEvent & { calendarId: string };
+export type ExternalEvent = OutsideEvent & { calendarId: string };
 
 /**
  * Writing the owner's Google Events (GLOSSARY.md, Event; ADR-0006): new Events
@@ -80,8 +80,26 @@ export async function changeGoogleEvent(input: {
   await accounts.recordEvent(input.calendarId, input.googleEventId, now);
 }
 
-/** Deletes a Google Event the owner organises, in Google and from the Calendar. */
-export async function removeGoogleEvent(input: { calendarId: string; googleEventId: string }): Promise<void> {
+/** Thrown when a write that cannot be undone was not confirmed by the owner (ADR-0006, principle 6). */
+export class ConfirmationNeededError extends Error {
+  constructor() {
+    super("The owner has not confirmed this change.");
+    this.name = "ConfirmationNeededError";
+  }
+}
+
+/**
+ * Deletes a Google Event the owner organises, in Google and from the Calendar.
+ * A delete cannot be undone, so it needs the owner's confirmation (ADR-0006).
+ */
+export async function removeGoogleEvent(input: {
+  calendarId: string;
+  googleEventId: string;
+  confirmed: boolean;
+}): Promise<void> {
+  if (input.confirmed !== true) {
+    throw new ConfirmationNeededError();
+  }
   await accounts.editableEvent(input.calendarId, input.googleEventId);
   const target = await accounts.writer(input.calendarId);
   try {

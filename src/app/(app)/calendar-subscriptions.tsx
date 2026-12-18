@@ -11,6 +11,7 @@ import type { AccountCalendar, OwnerCalendar, SubscriptionCalendar, ExternalEven
 import type { LocalDate } from "@/tasks/local-date";
 import { AccountChip, CONNECT_URL, OUTCOME } from "./calendar-accounts";
 import { DefaultCalendarChoice } from "./calendar-default";
+import { MoveButton, TitleInput } from "./calendar-events";
 import { Swatches } from "./swatches";
 import type { SubscribeProblem, useCalendars } from "./use-calendars";
 import { useConnectOutcome } from "./use-connect-outcome";
@@ -76,11 +77,11 @@ const colourOf = (calendars: OwnerCalendar[] | null, id: string): CalendarColour
 
 const nameOf = (calendars: OwnerCalendar[] | null, id: string) => calendarOf(calendars, id)?.name ?? "";
 
-/** What hovering an outside Event says: its Calendar, where it is from, and that it can't be moved. */
-function aboutEvent(calendars: OwnerCalendar[] | null, id: string): string {
+/** What hovering an outside Event says: its Calendar, where it is from, and whether nexo can change it. */
+function aboutEvent(calendars: OwnerCalendar[] | null, id: string, editable = false): string {
   const calendar = calendarOf(calendars, id);
   const from = calendar?.kind === "account" ? `from ${calendar.account}` : "from a calendar link";
-  return `${calendar?.name ?? ""} · ${from}, read-only`;
+  return `${calendar?.name ?? ""} · ${from}, ${editable ? "drag to move it, double-click to rename it" : "read-only"}`;
 }
 
 /** The shown outside Calendars' all-day Events on `day`, for its top strip. */
@@ -125,6 +126,11 @@ export function OutsideDayEvents({
   pendingId,
   onPress,
   onDelete,
+  onMove,
+  renamingId,
+  onRename,
+  onTitle,
+  onStopRenaming,
 }: {
   spans: OutsideSpan[];
   placed: Map<string, Placement>;
@@ -138,6 +144,13 @@ export function OutsideDayEvents({
   /** A press on an Event nexo may change: its bottom edge resizes it, anywhere else moves it. */
   onPress: (event: React.PointerEvent, calendarEvent: CalendarEvent, edge: boolean) => void;
   onDelete: (span: OutsideSpan) => void;
+  /** Starts moving an Event to another Calendar; absent when there is nowhere else for it to go. */
+  onMove?: (span: OutsideSpan) => void;
+  /** The Event whose title is being changed. */
+  renamingId: string | null;
+  onRename: (span: OutsideSpan) => void;
+  onTitle: (span: OutsideSpan, title: string) => void;
+  onStopRenaming: () => void;
 }) {
   return spans.map((span) => {
     const { column, columns } = placed.get(span.id) ?? { column: 0, columns: 1 };
@@ -151,7 +164,7 @@ export function OutsideDayEvents({
         key={span.id}
         role="group"
         aria-label={`${span.title}, ${time}, from ${name}`}
-        title={span.editable ? `${aboutEvent(calendars, span.calendarId)} · drag to move it in Google` : aboutEvent(calendars, span.calendarId)}
+        title={aboutEvent(calendars, span.calendarId, span.editable === true)}
         data-calendar-colour={colourOf(calendars, span.calendarId)}
         tabIndex={span.editable ? 0 : undefined}
         className={cn(
@@ -162,12 +175,19 @@ export function OutsideDayEvents({
           pendingId === span.id && "opacity-70 outline-1 outline-dashed outline-foreground",
         )}
         onPointerDown={(pointer) => {
-          if (span.editable && !(pointer.target as HTMLElement).closest("button")) {
+          if (span.editable && !(pointer.target as HTMLElement).closest("button, input")) {
             onPress(pointer, asEvent, false);
           }
         }}
+        onDoubleClick={() => span.editable && onRename(span)}
         onKeyDown={(key) => {
-          if (span.editable && key.target === key.currentTarget && (key.key === "Delete" || key.key === "Backspace")) {
+          if (!span.editable || key.target !== key.currentTarget) {
+            return;
+          }
+          if (key.key === "Enter") {
+            key.preventDefault();
+            onRename(span);
+          } else if (key.key === "Delete" || key.key === "Backspace") {
             key.preventDefault();
             onDelete(span);
           }
@@ -179,15 +199,25 @@ export function OutsideDayEvents({
           width: `calc(100% / ${columns} - 4px)`,
         }}
       >
-        <span className="block truncate">{span.title}</span>
+        {renamingId === span.id ? (
+          <TitleInput
+            title={span.title}
+            onDone={(title) => onTitle(span, title)}
+            onCancel={onStopRenaming}
+            selectOnFocus
+          />
+        ) : (
+          <span className="block truncate">{span.title}</span>
+        )}
         {height > 34 && (
           <span className="block truncate font-serif text-[11.5px] italic tabular-nums">
             {time}
             {span.location !== null && ` · ${span.location}`}
           </span>
         )}
-        {span.editable && (
+        {span.editable && renamingId !== span.id && (
           <>
+            {onMove !== undefined && <MoveButton title={span.title} onClick={() => onMove(span)} />}
             <button
               type="button"
               aria-label={`Delete ${span.title} from Google`}

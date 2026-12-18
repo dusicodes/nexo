@@ -326,6 +326,7 @@ export function DayEvents({
   onTitle,
   onDraftTyped,
   onDelete,
+  onMove,
 }: {
   events: CalendarEvent[];
   /** nexo's own Calendar's colour, washed under its Events. */
@@ -347,6 +348,8 @@ export function DayEvents({
   /** The new Event's title as it is typed, so moving it to another day keeps it. */
   onDraftTyped: (title: string) => void;
   onDelete: (calendarEvent: CalendarEvent) => void;
+  /** Starts moving an Event to another Calendar; absent when there is nowhere else for it to go. */
+  onMove?: (calendarEvent: CalendarEvent) => void;
 }) {
   return events.map((event) => {
     const { column, columns } = placed.get(event.id) ?? { column: 0, columns: 1 };
@@ -419,6 +422,9 @@ export function DayEvents({
             {time}
           </span>
         )}
+        {!saving && !renaming && !isDraft && onMove !== undefined && (
+          <MoveButton title={event.title} onClick={() => onMove(event)} />
+        )}
         {!saving && !renaming && !isDraft && (
           <button
             type="button"
@@ -441,11 +447,26 @@ export function DayEvents({
   });
 }
 
+/** The button on an Event that starts moving it to another Calendar. */
+export function MoveButton({ title, onClick }: { title: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Move ${title} to another calendar`}
+      title="Move to another calendar"
+      className="absolute top-px right-[19px] text-sm text-foreground opacity-0 transition-opacity group-hover/event:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:outline-none"
+      onClick={onClick}
+    >
+      ⇄
+    </button>
+  );
+}
+
 /**
  * Where an Event's title is typed. Enter or leaving keeps it; Escape, or
  * leaving it blank, keeps the old title (and drops a new Event).
  */
-function TitleInput({
+export function TitleInput({
   title,
   onDone,
   onCancel,

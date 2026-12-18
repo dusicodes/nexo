@@ -78,23 +78,36 @@ export function Calendar() {
   const nexoColour =
     calendars.calendars?.find((calendar) => calendar.id === NEXO_CALENDAR_ID)?.colour ?? NEXO_COLOUR;
   const calendarTasks = useCalendarTasks(days?.[0] ?? null, days?.[days.length - 1] ?? null);
-  // A change to a Google Event the owner organises, waiting for the owner to confirm it (principle 6).
+  // An Event of nexo's own, or a Google Event the owner organises, by where it is now.
+  type Movable = { kind: "nexo"; event: CalendarEvent } | { kind: "google"; event: ExternalEvent };
+  const calendarOf = (item: Movable) => (item.kind === "nexo" ? NEXO_CALENDAR_ID : item.event.calendarId);
+  // The Event whose new Calendar is being chosen.
+  const [moving, setMoving] = useState<Movable | null>(null);
+  // A change that cannot be undone, waiting for the owner to confirm it (ADR-0006, principle 6).
   const [pending, setPending] = useState<
-    { kind: "google-move"; event: ExternalEvent; times: EventTimes } | { kind: "google-delete"; event: ExternalEvent } | null
+    { kind: "google-delete"; event: ExternalEvent } | { kind: "calendar-move"; item: Movable; to: string } | null
   >(null);
   const nameOf = (calendarId: string) =>
     calendars.calendars?.find((calendar) => calendar.id === calendarId)?.name ?? "Google";
-  const slot = (day: LocalDate, time: { start: string; end: string }) =>
-    `${format(day, { weekday: "short", day: "numeric", month: "short" })} ${time.start}–${time.end}`;
+  const placeOf = (calendarId: string) =>
+    calendarId === NEXO_CALENDAR_ID ? "nexo" : `Google · ${nameOf(calendarId)}`;
   const pendingMessage = (change: NonNullable<typeof pending>) =>
-    change.kind === "google-move"
-      ? `Move “${change.event.title}” to ${slot(change.times.day, change.times)} in Google · ${nameOf(change.event.calendarId)}?`
-      : `Delete “${change.event.title}” from Google · ${nameOf(change.event.calendarId)}?`;
+    change.kind === "google-delete"
+      ? `Delete “${change.event.title}” from Google · ${nameOf(change.event.calendarId)}?`
+      : `Move “${change.item.event.title}” from ${placeOf(calendarOf(change.item))} to ${placeOf(change.to)}?`;
   const confirmPending = () => {
-    if (pending?.kind === "google-move") {
-      calendars.moveGoogleEvent(pending.event, pending.times);
-    } else if (pending?.kind === "google-delete") {
+    if (pending?.kind === "google-delete") {
       calendars.deleteGoogleEvent(pending.event);
+    } else if (pending?.kind === "calendar-move") {
+      const { item, to } = pending;
+      calendars.moveToCalendar(item.event, to).then((moved) => {
+        if (moved !== null && item.kind === "nexo") {
+          calendarEvents.forget(item.event.id);
+        }
+        if (moved?.kind === "nexo") {
+          calendarEvents.adopt(moved.event);
+        }
+      });
     }
     setPending(null);
   };
@@ -127,7 +140,7 @@ export function Calendar() {
         // Not one of nexo's: a Google Event the owner organises, which Google must be told about.
         const outside = calendars.events.find((other) => other.id === id && !other.allDay);
         if (outside !== undefined) {
-          setPending({ kind: "google-move", event: outside, times });
+          calendars.moveGoogleEvent(outside, times);
         }
       }
     },
@@ -159,6 +172,12 @@ export function Calendar() {
     ),
     ...googleTargets(calendars.calendars ?? []),
   ];
+  // Where an Event can be moved: nexo's own (even while switched off), then the Google calendars that can take it.
+  const moveTargets: PickableCalendar[] = [
+    ...(calendars.calendars ?? []).filter((calendar): calendar is NexoCalendar => calendar.kind === "nexo"),
+    ...googleTargets(calendars.calendars ?? []),
+  ];
+  const outsideEvent = (id: string) => calendars.events.find((other) => other.id === id && !other.allDay);
   const draftColour =
     draftTargets.find((calendar) => calendar.id === draftCalendar)?.colour ?? nexoColour;
   const isPast = ({ day, end }: { day: LocalDate; end: string }) =>
@@ -191,7 +210,7 @@ export function Calendar() {
   const zone = ownZone();
   // A Google Event being dragged, or moved and waiting to be confirmed, shows where it would land.
   const heldSpan =
-    heldTimes(drag) ?? (pending?.kind === "google-move" ? { id: pending.event.id, times: pending.times } : null);
+    heldTimes(drag);
   const outsideSpans = days
     .flatMap((day) => outsideSpansOfDay(day, calendars.events, calendars.isShown, zone))
     .map((span) => (heldSpan?.id === span.id ? { ...span, ...heldSpan.times } : span));
@@ -290,12 +309,40 @@ export function Calendar() {
             className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={confirmPending}
           >
-            {pending.kind === "google-move" ? "Move in Google" : "Delete in Google"}
+            {pending.kind === "google-delete" ? "Delete in Google" : "Move it"}
           </button>
           <button
             type="button"
             className="rounded italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => setPending(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {moving !== null && pending === null && (
+        <div
+          role="group"
+          aria-label="Move an Event to another calendar"
+          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-serif text-sm text-muted-foreground italic"
+        >
+          <span>Move “{moving.event.title}” to</span>
+          <CalendarPicker
+            label="New calendar"
+            value={calendarOf(moving)}
+            options={moveTargets}
+            onChoose={(id) => {
+              if (id !== calendarOf(moving)) {
+                setPending({ kind: "calendar-move", item: moving, to: id });
+              }
+              setMoving(null);
+            }}
+          />
+          <button
+            type="button"
+            className="rounded italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setMoving(null)}
           >
             Cancel
           </button>
@@ -417,13 +464,39 @@ export function Calendar() {
                       calendars={calendars.calendars}
                       isPast={isPast}
                       heldId={heldId(drag)}
-                      pendingId={pending?.kind === "google-move" ? pending.event.id : null}
+                      pendingId={
+                        pending?.kind === "google-delete"
+                          ? pending.event.id
+                          : pending?.kind === "calendar-move"
+                            ? pending.item.event.id
+                            : null
+                      }
                       onPress={pressEvent}
                       onDelete={(span) => {
-                        const outside = calendars.events.find((other) => other.id === span.id && !other.allDay);
+                        const outside = outsideEvent(span.id);
                         if (outside !== undefined) {
                           setPending({ kind: "google-delete", event: outside });
                         }
+                      }}
+                      onMove={
+                        moveTargets.length > 1
+                          ? (span) => {
+                              const outside = outsideEvent(span.id);
+                              if (outside !== undefined) {
+                                setMoving({ kind: "google", event: outside });
+                              }
+                            }
+                          : undefined
+                      }
+                      renamingId={renamingId}
+                      onRename={(span) => setRenamingId(span.id)}
+                      onStopRenaming={stopRenaming}
+                      onTitle={(span, title) => {
+                        const outside = outsideEvent(span.id);
+                        if (outside !== undefined) {
+                          calendars.renameGoogleEvent(outside, title);
+                        }
+                        stopRenaming();
                       }}
                     />
                     <DayEvents
@@ -439,6 +512,9 @@ export function Calendar() {
                       onRename={(event) => setRenamingId(event.id)}
                       onStopRenaming={stopRenaming}
                       onTitle={saveTitle}
+                      onMove={
+                        moveTargets.length > 1 ? (event) => setMoving({ kind: "nexo", event }) : undefined
+                      }
                       onDraftTyped={(title) =>
                         setDraft((current) => current && { ...current, title })
                       }

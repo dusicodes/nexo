@@ -53,8 +53,9 @@ describe("Changing Google Events the owner organises", () => {
   });
 
   beforeEach(async () => {
-    const { clearCalendars } = await import("@/test/test-database");
+    const { clearCalendars, clearEvents } = await import("@/test/test-database");
     await clearCalendars();
+    await clearEvents();
     google = fakeGoogle([school()]);
     await calendars.connectAccount({ code: "school-code", redirectUri: REDIRECT });
   });
@@ -121,7 +122,7 @@ describe("Changing Google Events the owner organises", () => {
       }),
     ).rejects.toBeInstanceOf(calendars.NotEditableError);
     await expect(
-      calendars.removeGoogleEvent({ calendarId: await calendarId(), googleEventId: "invite" }),
+      calendars.removeGoogleEvent({ calendarId: await calendarId(), googleEventId: "invite", confirmed: true }),
     ).rejects.toBeInstanceOf(calendars.NotEditableError);
 
     expect(writes("PATCH")).toEqual([]);
@@ -143,8 +144,17 @@ describe("Changing Google Events the owner organises", () => {
     expect((await shown()).find((event) => event.title === "Dentist")).toMatchObject({ start: "2026-12-22T09:00:00.000Z" });
   });
 
+  it("will not delete one the owner has not confirmed, sending nothing", async () => {
+    await expect(
+      calendars.removeGoogleEvent({ calendarId: await calendarId(), googleEventId: "dentist", confirmed: false }),
+    ).rejects.toBeInstanceOf(calendars.ConfirmationNeededError);
+
+    expect(writes("DELETE")).toEqual([]);
+    expect((await shown()).map((event) => event.title)).toContain("Dentist");
+  });
+
   it("deletes one in Google and takes it off the Calendar", async () => {
-    await calendars.removeGoogleEvent({ calendarId: await calendarId(), googleEventId: "dentist" });
+    await calendars.removeGoogleEvent({ calendarId: await calendarId(), googleEventId: "dentist", confirmed: true });
 
     expect(writes("DELETE")).toHaveLength(1);
     expect((await shown()).map((event) => event.title)).toEqual(["Team lunch"]);
@@ -245,6 +255,100 @@ describe("Changing Google Events the owner organises", () => {
         ["Asignments", false],
         ["Holidays", false],
       ]);
+    });
+  });
+
+  describe("moving an Event to another Calendar", () => {
+    const zone = "Europe/London";
+    const nexoEvents = async () => (await import("@/events/events")).between("2026-12-21", "2026-12-27");
+    const posts = () =>
+      google.requests.filter((request) => request.method === "POST" && request.url.pathname.endsWith("/events"));
+
+    it("moves one of nexo's own into a Google calendar, and out of nexo", async () => {
+      const own = await (await import("@/events/events")).add({ title: "Gym", day: "2026-12-23", start: "10:00", end: "12:00" });
+      const to = await calendarNamed("Asignments");
+
+      const moved = await calendars.moveEvent({ from: { kind: "nexo", eventId: own.id }, to, zone, confirmed: true });
+
+      expect(moved).toMatchObject({ kind: "google", event: { calendarId: to, title: "Gym" } });
+      expect(posts()[0].payload).toMatchObject({ start: { dateTime: "2026-12-23T10:00:00", timeZone: zone } });
+      expect(await nexoEvents()).toEqual([]);
+    });
+
+    it("moves a Google Event into nexo's own, at the same wall-clock time, and out of Google", async () => {
+      const moved = await calendars.moveEvent({
+        from: { kind: "google", calendarId: await calendarId(), googleEventId: "dentist" },
+        to: "nexo",
+        zone,
+        confirmed: true,
+      });
+
+      expect(moved).toMatchObject({ kind: "nexo", event: { title: "Dentist", day: "2026-12-22", start: "09:00", end: "10:00" } });
+      expect(writes("DELETE")).toHaveLength(1);
+      expect((await shown()).map((event) => event.title)).toEqual(["Team lunch"]);
+    });
+
+    it("moves a Google Event between Google calendars", async () => {
+      const to = await calendarNamed("Asignments");
+
+      await calendars.moveEvent({
+        from: { kind: "google", calendarId: await calendarId(), googleEventId: "dentist" },
+        to,
+        zone,
+        confirmed: true,
+      });
+
+      expect(posts()[0].url.pathname).toBe("/calendar/v3/calendars/assignments%40group.test/events");
+      expect((await shown()).find((event) => event.title === "Dentist")?.calendarId).toBe(to);
+    });
+
+    it("needs the owner's confirmation, and changes nothing without it", async () => {
+      await expect(
+        calendars.moveEvent({
+          from: { kind: "google", calendarId: await calendarId(), googleEventId: "dentist" },
+          to: "nexo",
+          zone,
+          confirmed: false,
+        }),
+      ).rejects.toBeInstanceOf(calendars.ConfirmationNeededError);
+
+      expect(writes("DELETE")).toEqual([]);
+      expect(await nexoEvents()).toEqual([]);
+    });
+
+    it("leaves the Event where it was when the new Calendar refuses it", async () => {
+      google.refusing.add("assignments@group.test");
+
+      await expect(
+        calendars.moveEvent({
+          from: { kind: "google", calendarId: await calendarId(), googleEventId: "dentist" },
+          to: await calendarNamed("Asignments"),
+          zone,
+          confirmed: true,
+        }),
+      ).rejects.toBeInstanceOf(calendars.GoogleWriteError);
+
+      expect(writes("DELETE")).toEqual([]);
+      expect((await shown()).map((event) => event.title)).toContain("Dentist");
+    });
+
+    it("refuses an Event nexo may not change, or a move to where it already is", async () => {
+      await expect(
+        calendars.moveEvent({
+          from: { kind: "google", calendarId: await calendarId(), googleEventId: "invite" },
+          to: "nexo",
+          zone,
+          confirmed: true,
+        }),
+      ).rejects.toBeInstanceOf(calendars.NotEditableError);
+      await expect(
+        calendars.moveEvent({
+          from: { kind: "google", calendarId: await calendarId(), googleEventId: "dentist" },
+          to: await calendarId(),
+          zone,
+          confirmed: true,
+        }),
+      ).rejects.toBeInstanceOf(calendars.SameCalendarError);
     });
   });
 });

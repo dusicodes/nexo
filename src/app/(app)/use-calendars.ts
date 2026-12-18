@@ -7,7 +7,7 @@ import type { EventTimes } from "@/events/events";
 import type { CalendarColour } from "@/calendar/colours";
 import { isVisible } from "@/calendar/visibility";
 import { shownOnce } from "@/calendar/duplicates";
-import type { OwnerCalendar, ExternalEvent } from "@/calendars/calendars";
+import type { OwnerCalendar, ExternalEvent, EventSource, MovedEvent } from "@/calendars/calendars";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import { defaultTarget, type DefaultFallback } from "@/calendar/targets";
 import { NEXO_CALENDAR_ID } from "@/calendar/colours";
@@ -16,6 +16,7 @@ import {
   addSubscription,
   changeOwnedGoogleEvent,
   chooseDefaultCalendar,
+  moveEventToCalendar,
   loadDefaultCalendar,
   deleteOwnedGoogleEvent,
   loadCalendars,
@@ -236,11 +237,47 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
         googleFailed("Couldn't move that Event in Google."),
       );
     },
+    /** Renames a Google Event the owner organises: it shows renamed at once, then Google is told. */
+    renameGoogleEvent: (event: ExternalEvent, title: string) => {
+      if (title.trim() === "" || title.trim() === event.title) {
+        return;
+      }
+      setError(null);
+      setEvents((shown) => shown.map((other) => (other.id === event.id ? { ...other, title: title.trim() } : other)));
+      changeOwnedGoogleEvent(event.calendarId, googleIdOf(event), { title }, ownZone()).catch(
+        googleFailed("Couldn't rename that Event in Google."),
+      );
+    },
+    /**
+     * Moves an Event to another Calendar, once confirmed. A Google Event leaves
+     * at once; one that arrives in Google shows when it is made. Resolves to
+     * the Event in its new place, or null when the move failed.
+     */
+    moveToCalendar: async (from: ExternalEvent | { id: string }, to: string): Promise<MovedEvent | null> => {
+      setError(null);
+      const source: EventSource =
+        "calendarId" in from
+          ? { kind: "google", calendarId: from.calendarId, googleEventId: googleIdOf(from) }
+          : { kind: "nexo", eventId: from.id };
+      if (source.kind === "google") {
+        setEvents((shown) => shown.filter((other) => other.id !== from.id));
+      }
+      try {
+        const moved = await moveEventToCalendar(source, to, ownZone(), true);
+        if (moved.kind === "google") {
+          setEvents((shown) => [...shown.filter((other) => other.id !== moved.event.id), moved.event]);
+        }
+        return moved;
+      } catch {
+        googleFailed("Couldn't move that Event. Check both calendars.")();
+        return null;
+      }
+    },
     /** Deletes a Google Event the owner organises, once confirmed. */
     deleteGoogleEvent: (event: ExternalEvent) => {
       setError(null);
       setEvents((shown) => shown.filter((other) => other.id !== event.id));
-      deleteOwnedGoogleEvent(event.calendarId, googleIdOf(event)).catch(
+      deleteOwnedGoogleEvent(event.calendarId, googleIdOf(event), true).catch(
         googleFailed("Couldn't delete that Event in Google."),
       );
     },
