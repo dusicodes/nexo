@@ -1,5 +1,5 @@
 ---
-status: superseded by 0004
+status: superseded by 0006
 ---
 
 # Pushed items stay linked to their Google Event, Google wins, and write access is asked when connecting
