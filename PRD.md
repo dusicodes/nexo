@@ -40,6 +40,17 @@ A single user, for personal use. nexo is a personal product, not a team or enter
 - AI time-blocking: the assistant proposes when to do the day's tasks.
 - Integration with Notion.
 
+### Notes
+
+- Write Notes in a rendered editor that stores plain Markdown; they save as the user types and are kept until deleted.
+- Group Notes into Notebooks the user makes, and keep a Journal with one Entry a day.
+- Link Notes to each other, see what links back, and keep Links working when a Note is renamed.
+- Search titles and bodies.
+- Capture a quick Note from the Notes Panel.
+- Export every Note as Markdown files.
+- Suggested titles: once switched on, the assistant proposes a title for an untitled Note, and nothing changes until the user accepts it.
+- Later, AI in Notes: questions, explanations and diagrams beside the user's own writing, suggested Notebooks and related Notes. It helps the user think and does not write for them.
+
 ### Tech digest
 
 - One feed for RSS, news, and curated YouTube.
@@ -67,9 +78,10 @@ A single user, for personal use. nexo is a personal product, not a team or enter
 
 ## v1 scope
 
-The first slice is the daily planning loop plus the calendar, git dashboard and reading list, built in that order after Tasks: the calendar first, because the owner wants to use nexo day to day as soon as possible, then the git dashboard and reading list, then the assistant's planning.
+The first slice is the daily planning loop plus the calendar, Notes, git dashboard and reading list, built in that order after Tasks: the calendar first, because the owner wants to use nexo day to day as soon as possible, then Notes, the second brain the rest can build on, then the git dashboard and reading list, then the assistant's planning.
 
 - The calendar shows nexo's own Events and timed Tasks, Subscriptions, and Google Calendar accounts (read first, writes later).
+- Notes holds the user's own writing in Notebooks and a Journal, with Links, search, quick capture, export and Suggested titles.
 - The assistant plans the day from the todo list, proposes when to do the day's Tasks (AI time-blocking), and produces a daily summary.
 - The git dashboard surfaces unfinished PRs, pending reviews, and next-build suggestions.
 - The reading list captures and organizes saved articles.
@@ -82,10 +94,13 @@ Deferred beyond v1:
 - Notion calendar integration.
 - Tech digest (RSS, news, curated YouTube).
 - Read-only finance widgets.
+- AI in Notes beyond Suggested titles.
+- Importing Notes from Obsidian or Notion, images in Notes, and linking Notes and Tasks.
 
 Out of scope for the product:
 
 - Multi-user support, sharing, or team collaboration features.
+- Keeping Notes in step with Notion or a folder of files edited elsewhere.
 - Any write access to financial accounts.
 - Hosted multi-tenant service: nexo stays a single-user, local-first workspace.
 

@@ -246,3 +246,60 @@ html[data-welcome-seen] .welcome-overlay {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
+
+/*
+ * A Note's body (note-editor.tsx), drawn by Tiptap, so it is styled by element
+ * rather than by class: the owner's words in sans, and ink marks for bullets
+ * and checkboxes, as in docs/design/notes.html.
+ */
+.note-body {
+  font-size: 17px;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+.note-body > * + * { margin-top: 10px; }
+.note-body h1 { margin-top: 26px; font-size: 23px; line-height: 31px; font-weight: 600; letter-spacing: -0.01em; }
+.note-body h2 { margin-top: 20px; font-size: 18px; font-weight: 600; }
+.note-body > :first-child { margin-top: 0; }
+.note-body strong { font-weight: 600; }
+.note-body em { font-style: italic; }
+.note-body a { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+.note-body a:hover { color: var(--link-hover); }
+.note-body ul:not([data-type="taskList"]) { list-style: disc; padding-left: 26px; }
+.note-body ol { list-style: decimal; padding-left: 26px; }
+.note-body li { margin-top: 4px; }
+.note-body li::marker { color: var(--mark); font-variant-numeric: tabular-nums; }
+.note-body li > p + p { margin-top: 10px; }
+.note-body blockquote { padding-left: 18px; box-shadow: inset 2px 0 0 var(--mark-faint); color: var(--muted-foreground); }
+.note-body blockquote > * + * { margin-top: 10px; }
+.note-body hr { margin-block: 26px; border-color: var(--border); }
+.note-body code { border-radius: 5px; background: var(--muted); padding: 2px 5px; font-family: var(--font-lilex), monospace; font-size: 0.86em; }
+.note-body pre { overflow-x: auto; border-radius: 10px; background: var(--muted); padding: 10px 14px; }
+.note-body pre code { padding: 0; background: none; font-size: 14px; line-height: 23px; }
+.note-body ul[data-type="taskList"] li { display: flex; gap: 12px; }
+.note-body ul[data-type="taskList"] li > label { flex: none; padding-top: 7px; line-height: 0; }
+.note-body ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
+.note-body ul[data-type="taskList"] input {
+  width: 14px;
+  height: 14px;
+  appearance: none;
+  border: 1.5px solid var(--mark);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.note-body ul[data-type="taskList"] input:checked { border-color: var(--checklist); background: var(--checklist); }
+.note-body ul[data-type="taskList"] input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.note-body ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-color: var(--mark);
+}
+.note-body p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  font-family: var(--font-newsreader), serif;
+  font-style: italic;
+  color: var(--faint);
+}
