@@ -205,9 +205,12 @@ strip, and you drag them between the two, across days, or by their bottom edge. 
 iCal/ICS link (a holiday calendar, a university timetable) to subscribe to it as a
 read-only Calendar, or connect Google accounts to see all their calendars (see
 **Google Calendar accounts** below), and switch each Calendar on or off from the list
-under the Calendar's heading. With write access granted, a new Event (press Enter to add it
-to Google), or a Task given its first time, goes to a Google Calendar that is switched on;
-moving or deleting it there asks first, and Google wins when the two differ.
+under the Calendar's heading. With write access granted, choose where new Events go
+(nexo or one of your Google calendars) from the line under the Calendar list; each new
+Event shows that calendar beside its title, and you can pick another before pressing
+Enter. An Event in Google is written there and is an ordinary Google Event. Your own
+Google Events can be dragged and renamed in nexo; deleting one, or moving any Event to
+another calendar (the ⇄ button on it), asks first. Tasks stay in nexo.
 
 ### Requirements
 
