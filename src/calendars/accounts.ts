@@ -9,8 +9,6 @@ import type { OutsideEvent } from "@/calendar/ics";
 import { readAuthConfig } from "@/lib/auth-config";
 import * as google from "./google";
 import type { GoogleEvent } from "./google";
-import * as links from "./links";
-import { reconcileEvents } from "./reconcile";
 
 /**
  * The Calendar accounts half of the Calendars module (only calendars.ts calls
@@ -177,12 +175,6 @@ async function sync(account: AccountRow, bearer: string, listed: google.GoogleCa
           .update(accountCalendars)
           .set({ events: JSON.stringify(events), failedAt: null })
           .where(eq(accountCalendars.id, row.id));
-        try {
-          // Pushed items follow what Google now says; a failure here must not mark the Calendar unreadable.
-          await reconcileEvents(row.id, fetched, from, to);
-        } catch (error) {
-          console.error(`Couldn't update the Pushed items of calendar ${row.id}:`, error);
-        }
       } catch (error) {
         console.error(`Couldn't read calendar ${row.id}:`, error);
         await db.update(accountCalendars).set({ failedAt: new Date() }).where(eq(accountCalendars.id, row.id));
@@ -371,11 +363,8 @@ export async function eventsBetween(
   to: Date,
   zone: string,
 ): Promise<(OutsideEvent & { calendarId: string })[]> {
-  const pushed = await links.googleEventIds();
   return (await calendarRows()).flatMap(({ calendar }) =>
     (JSON.parse(calendar.events) as OutsideEvent[])
-      // A Pushed item shows as nexo's own, once: Google's copy of it stays cached but is not listed.
-      .filter((event) => !pushed.has(`${calendar.id}:${event.id}`))
       .filter((event) => overlaps(event, from, to, zone))
       .map((event) => ({ ...event, id: `${calendar.id}:${event.id}`, calendarId: calendar.id })),
   );

@@ -313,9 +313,7 @@ export function eventsOfDay(
 /** One day's Events, placed in its hours and side by side where they overlap. */
 export function DayEvents({
   events,
-  colourOf,
-  pushTarget,
-  pendingId,
+  colour,
   placed,
   hourPx,
   heldId,
@@ -327,15 +325,10 @@ export function DayEvents({
   onTitle,
   onDraftTyped,
   onDelete,
-  onPush,
 }: {
   events: CalendarEvent[];
-  /** The colour washed under an Event: its Calendar's, which is the Google Calendar it was pushed to, if any. */
-  colourOf: (event: CalendarEvent) => CalendarColour;
-  /** Where "Add to Google" would put an Event that is only in nexo; null when it is pushed already or nothing qualifies. */
-  pushTarget: (event: CalendarEvent) => { name: string } | null;
-  /** The Pushed Event whose change is waiting for the owner to confirm it in Google; drawn pencilled in. */
-  pendingId: string | null;
+  /** nexo's own Calendar's colour, washed under its Events. */
+  colour: CalendarColour;
   /** Where each sits across the day, worked out with the day's other entries, timed Tasks included (sideBySide). */
   placed: Map<string, Placement>;
   hourPx: number;
@@ -347,12 +340,10 @@ export function DayEvents({
   onPress: (event: React.PointerEvent, calendarEvent: CalendarEvent, edge: boolean) => void;
   onRename: (calendarEvent: CalendarEvent) => void;
   onStopRenaming: () => void;
-  /** `confirmed` is true when the title was ended with Enter, not by leaving the field. */
-  onTitle: (calendarEvent: CalendarEvent, title: string, confirmed: boolean) => void;
+  onTitle: (calendarEvent: CalendarEvent, title: string) => void;
   /** The new Event's title as it is typed, so moving it to another day keeps it. */
   onDraftTyped: (title: string) => void;
   onDelete: (calendarEvent: CalendarEvent) => void;
-  onPush: (calendarEvent: CalendarEvent) => void;
 }) {
   return events.map((event) => {
     const { column, columns } = placed.get(event.id) ?? { column: 0, columns: 1 };
@@ -364,20 +355,18 @@ export function DayEvents({
     // The new Event moves and resizes while its name is still being typed.
     const draggable = !saving && (!renaming || isDraft);
     const time = `${event.start}–${event.end}`;
-    const target = saving || renaming || isDraft ? null : pushTarget(event);
     return (
       <div
         key={event.id}
         role="group"
         aria-label={`${event.title || "New Event"}, ${time}`}
         tabIndex={saving || renaming ? undefined : 0}
-        data-calendar-colour={colourOf(event)}
+        data-calendar-colour={colour}
         className={cn(
           "group/event calendar-wash absolute touch-none overflow-hidden rounded-lg px-[7px] py-[3px] text-[12.5px] leading-[1.3] text-foreground select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           saving ? "pointer-events-none" : "cursor-grab",
           heldId === event.id && "z-20 cursor-grabbing shadow-[0_10px_26px_var(--panel-shadow)]",
           heldId !== event.id && isPast(event) && "opacity-55",
-          pendingId === event.id && "opacity-70 outline-1 outline-dashed outline-foreground",
         )}
         style={{
           top,
@@ -414,7 +403,7 @@ export function DayEvents({
         {renaming ? (
           <TitleInput
             title={event.title}
-            onDone={(title, confirmed) => onTitle(event, title, confirmed)}
+            onDone={(title) => onTitle(event, title)}
             onCancel={onStopRenaming}
             onTyped={isDraft ? onDraftTyped : undefined}
             selectOnFocus={!isDraft}
@@ -426,17 +415,6 @@ export function DayEvents({
           <span className="block truncate font-serif text-[11.5px] italic tabular-nums">
             {time}
           </span>
-        )}
-        {target !== null && (
-          <button
-            type="button"
-            aria-label={`Add ${event.title} to Google · ${target.name}`}
-            title={`Add to Google · ${target.name}`}
-            className="absolute top-px right-[19px] text-sm text-foreground opacity-0 transition-opacity group-hover/event:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:outline-none"
-            onClick={() => onPush(event)}
-          >
-            ↗
-          </button>
         )}
         {!saving && !renaming && !isDraft && (
           <button
@@ -472,8 +450,7 @@ function TitleInput({
   selectOnFocus,
 }: {
   title: string;
-  /** `confirmed` is true for Enter, false for leaving the field. */
-  onDone: (title: string, confirmed: boolean) => void;
+  onDone: (title: string) => void;
   onCancel: () => void;
   onTyped?: (title: string) => void;
   /** Renaming selects the old title; a new Event's half-typed one is kept. */
@@ -504,14 +481,14 @@ function TitleInput({
       onPointerDown={(pointer) => pointer.stopPropagation()}
       onKeyDown={(key) => {
         if (key.key === "Enter") {
-          finish(() => onDone(key.currentTarget.value, true));
+          finish(() => onDone(key.currentTarget.value));
         } else if (key.key === "Escape") {
           finish(onCancel);
         }
       }}
       onBlur={(blur) => {
         const value = blur.currentTarget.value;
-        finish(() => onDone(value, false));
+        finish(() => onDone(value));
       }}
     />
   );

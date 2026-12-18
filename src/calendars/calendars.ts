@@ -35,19 +35,6 @@ export {
   type AccountCalendar,
   type ConnectFailure,
 } from "./accounts";
-export {
-  AlreadyPushedError,
-  changeEvent,
-  ConfirmationNeededError,
-  planTask,
-  pushEvent,
-  pushTask,
-  pushed,
-  removeEvent,
-  removeTask,
-  TaskNotTimedError,
-} from "./pushing";
-export type { PushedItem } from "./links";
 export { changeGoogleEvent, removeGoogleEvent } from "./owned";
 
 export type NexoCalendar = {

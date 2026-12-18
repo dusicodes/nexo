@@ -20,15 +20,7 @@ export type AgendaEntry = {
   end: WallClockTime;
 };
 
-type OwnEvent = {
-  id: string;
-  title: string;
-  day: LocalDate;
-  start: WallClockTime;
-  end: WallClockTime;
-  /** The Google Calendar a Pushed Event belongs to; nexo's own when absent. */
-  calendarId?: string;
-};
+type OwnEvent = { id: string; title: string; day: LocalDate; start: WallClockTime; end: WallClockTime };
 
 /**
  * The timed Events on `day` from the Calendars `isShown` lets through, by
@@ -42,10 +34,11 @@ export function dayAgenda(
   isShown: (calendarId: string) => boolean,
   zone: string,
 ): AgendaEntry[] {
-  const ownEntries = own
-    .filter((event) => event.day === day)
-    .map(({ id, title, start, end, calendarId }) => ({ id, title, start, end, calendarId: calendarId ?? NEXO_CALENDAR_ID }))
-    .filter((entry) => isShown(entry.calendarId));
+  const ownEntries = isShown(NEXO_CALENDAR_ID)
+    ? own
+        .filter((event) => event.day === day)
+        .map(({ id, title, start, end }) => ({ id, title, start, end, calendarId: NEXO_CALENDAR_ID }))
+    : [];
   const outsideEntries = shownOnce(outside, isShown).flatMap((event) =>
     event.allDay
       ? []

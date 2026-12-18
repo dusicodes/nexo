@@ -252,7 +252,7 @@ export function Today() {
       tasks.map((shownTask) => (shownTask.id === task.id ? { ...shownTask, ...plan } : shownTask)),
     );
     enqueue(task.id, () => planTask(task.id, plan)).catch(() => {
-      setError("Couldn't save that time. Try again. A Task that is in Google changes time on the Calendar.");
+      setError("Couldn't save that time. Try again.");
       reloadAfterFailure();
     });
   };

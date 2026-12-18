@@ -1,6 +1,5 @@
 "use server";
 
-import * as calendars from "@/calendars/calendars";
 import * as tasks from "@/tasks/tasks";
 import { requireSession } from "./require-session";
 
@@ -48,11 +47,9 @@ export async function planTask(id: string, plan: tasks.TaskPlan): Promise<tasks.
   if (typeof id !== "string" || typeof plan !== "object" || plan === null) {
     throw new Error("A Task id and its Planned day and time are needed.");
   }
-  // Today never writes to Google: a Pushed Task's time is changed on the Calendar, where it is confirmed.
-  return calendars.planTask({
-    taskId: id,
-    plan: { plannedDay: plan.plannedDay, plannedTime: checkPlannedTime(plan.plannedTime) },
-    zone: "UTC",
+  return tasks.plan(id, {
+    plannedDay: plan.plannedDay,
+    plannedTime: checkPlannedTime(plan.plannedTime),
   });
 }
 
@@ -112,8 +109,7 @@ export async function deleteTask(id: string): Promise<tasks.TaskSnapshot> {
   if (typeof id !== "string") {
     throw new Error("A Task id must be text.");
   }
-  // A Pushed Task's Google Event stays as an ordinary Google Event; deleting it there is asked on the Calendar.
-  return calendars.removeTask({ taskId: id, alsoInGoogle: false });
+  return tasks.delete(id);
 }
 
 export async function restoreTask(snapshot: tasks.TaskSnapshot): Promise<tasks.TodayTask> {

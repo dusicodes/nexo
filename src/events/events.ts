@@ -54,7 +54,7 @@ function assertLocalDate(value: unknown): asserts value is LocalDate {
   }
 }
 
-export function cleanTitle(title: string): string {
+function cleanTitle(title: string): string {
   const trimmed = typeof title === "string" ? title.trim() : "";
   if (trimmed === "") {
     throw new BlankEventTitleError();
@@ -62,7 +62,7 @@ export function cleanTitle(title: string): string {
   return trimmed;
 }
 
-export function checkTimes(times: EventTimes): EventTimes {
+function checkTimes(times: EventTimes): EventTimes {
   const { day, start, end } = times;
   if (!isLocalDate(day) || !isSameDaySpan(start, end)) {
     throw new InvalidEventTimeError(times);
@@ -81,15 +81,6 @@ export async function add(event: Omit<CalendarEvent, "id">): Promise<CalendarEve
   const values = { title: cleanTitle(event.title), ...checkTimes(event) };
   const [created] = await getDb().insert(events).values(values).returning();
   return toCalendarEvent(created);
-}
-
-/** One Event by id. */
-export async function get(id: string): Promise<CalendarEvent> {
-  const [row] = await getDb().select().from(events).where(eq(events.id, id));
-  if (row === undefined) {
-    throw new EventNotFoundError(id);
-  }
-  return toCalendarEvent(row);
 }
 
 /** The Events on the days from `from` to `to`, both included, by day and then start. */

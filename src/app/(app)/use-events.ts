@@ -5,15 +5,12 @@ import type { CalendarEvent, EventSnapshot, EventTimes } from "@/events/events";
 import type { LocalDate } from "@/tasks/local-date";
 import {
   addEvent,
-  addEventAndPush,
   deleteEvent,
   loadEvents,
   renameEvent,
   rescheduleEvent,
   restoreEvent,
 } from "./calendar-actions";
-import { pushEventToGoogle, type PushResult } from "./calendars-actions";
-import { ownZone } from "./use-calendars";
 
 /** How long the "Event deleted · Undo" toast stays up. */
 const UNDO_MS = 5_000;
@@ -33,12 +30,7 @@ export type Undoable = { snapshot: Promise<EventSnapshot> };
  * saved. When a save fails, the page cannot know what the
  * server holds, so it reloads the Events rather than rolling back by guesswork.
  */
-export function useEvents(
-  from: LocalDate | null,
-  to: LocalDate | null,
-  /** Called when an Event has been written to a Google Calendar (nexo's id for it). */
-  onPushed: (eventId: string, calendarId: string) => void = () => undefined,
-) {
+export function useEvents(from: LocalDate | null, to: LocalDate | null) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -113,10 +105,7 @@ export function useEvents(
       shown.map((event) => (event.id === id ? { ...event, ...changed } : event)),
     );
 
-  const notPushed = (title: string) =>
-    setError(`Saved "${title}" in nexo, but Google did not take it. Add it to Google again to retry.`);
-
-  const add = (title: string, { day, start, end }: EventTimes, calendarId?: string) => {
+  const add = (title: string, { day, start, end }: EventTimes) => {
     if (title.trim() === "") {
       return;
     }
@@ -124,37 +113,18 @@ export function useEvents(
     const placeholderId = `${SAVING}${crypto.randomUUID()}`;
     setError(null);
     setEvents((shown) => [...shown, { id: placeholderId, title: title.trim(), ...times }]);
-    const save: Promise<{ event: CalendarEvent; push: PushResult | null }> =
-      calendarId === undefined
-        ? addEvent(title, times).then((event) => ({ event, push: null }))
-        : addEventAndPush(title, times, calendarId, ownZone());
-    track(placeholderId, save).then(
-      ({ event: saved, push }) => {
+    track(placeholderId, addEvent(title, times)).then(
+      (saved) =>
         // A load may already have brought the saved Event; keep one copy.
         setEvents((shown) =>
           shown.flatMap((event) =>
             event.id === placeholderId ? [saved] : event.id === saved.id ? [] : [event],
           ),
-        );
-        if (push?.ok && calendarId !== undefined) {
-          onPushed(saved.id, calendarId);
-        } else if (push !== null && !push.ok) {
-          notPushed(saved.title);
-        }
-      },
+        ),
       () => {
         setEvents((shown) => shown.filter((event) => event.id !== placeholderId));
         setError("Couldn't save that Event. Try again.");
       },
-    );
-  };
-
-  /** Writes an Event already in nexo to a Google Calendar the owner confirmed. */
-  const push = (event: CalendarEvent, calendarId: string) => {
-    setError(null);
-    pushEventToGoogle(event.id, calendarId, ownZone()).then(
-      (result) => (result.ok ? onPushed(event.id, calendarId) : notPushed(event.title)),
-      () => notPushed(event.title),
     );
   };
 
@@ -164,20 +134,19 @@ export function useEvents(
     }
     setError(null);
     change(id, { title: title.trim() });
-    enqueue(id, () => renameEvent(id, title, ownZone())).catch(failed("Couldn't rename that Event."));
+    enqueue(id, () => renameEvent(id, title)).catch(failed("Couldn't rename that Event."));
   };
 
   const reschedule = (id: string, times: EventTimes) => {
     setError(null);
     change(id, times);
-    enqueue(id, () => rescheduleEvent(id, times, ownZone())).catch(failed("Couldn't move that Event."));
+    enqueue(id, () => rescheduleEvent(id, times)).catch(failed("Couldn't move that Event."));
   };
 
-  /** Deletes an Event; `alsoInGoogle` takes a Pushed Event's Google copy with it. */
-  const remove = (id: string, alsoInGoogle = false) => {
+  const remove = (id: string) => {
     setError(null);
     setEvents((shown) => shown.filter((event) => event.id !== id));
-    const snapshot = enqueue(id, () => deleteEvent(id, alsoInGoogle));
+    const snapshot = enqueue(id, () => deleteEvent(id));
     snapshot.catch(() => {
       setUndoable(null);
       failed("Couldn't delete that Event. Try again.")();
@@ -193,5 +162,5 @@ export function useEvents(
     );
   };
 
-  return { events, error, undoable, add, push, rename, reschedule, remove, undo };
+  return { events, error, undoable, add, rename, reschedule, remove, undo };
 }

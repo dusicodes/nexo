@@ -1,9 +1,6 @@
 "use server";
 
-import * as calendars from "@/calendars/calendars";
 import * as events from "@/events/events";
-import { checkZone } from "./check-zone";
-import { pushEventToGoogle, type PushResult } from "./calendars-actions";
 import { requireSession } from "./require-session";
 
 /**
@@ -40,45 +37,26 @@ export async function addEvent(
   return events.add({ title, ...checkTimes(times) });
 }
 
-/**
- * Adds an Event in nexo, then writes it to the Google Calendar the owner
- * confirmed. When Google does not take it, the Event is still saved, in nexo only.
- */
-export async function addEventAndPush(
-  title: string,
-  times: events.EventTimes,
-  calendarId: string,
-  zone: string,
-): Promise<{ event: events.CalendarEvent; push: PushResult }> {
-  await requireSession();
-  checkText(title, "title");
-  const event = await events.add({ title, ...checkTimes(times) });
-  return { event, push: await pushEventToGoogle(event.id, calendarId, zone) };
-}
-
-// A Pushed Event is changed in Google first (the Calendars module); a local one only in nexo.
-export async function renameEvent(id: string, title: string, zone: string): Promise<events.CalendarEvent> {
+export async function renameEvent(id: string, title: string): Promise<events.CalendarEvent> {
   await requireSession();
   checkText(id, "id");
   checkText(title, "title");
-  return calendars.changeEvent({ eventId: id, title, zone: checkZone(zone) });
+  return events.rename(id, title);
 }
 
 export async function rescheduleEvent(
   id: string,
   times: events.EventTimes,
-  zone: string,
 ): Promise<events.CalendarEvent> {
   await requireSession();
   checkText(id, "id");
-  return calendars.changeEvent({ eventId: id, times: checkTimes(times), zone: checkZone(zone) });
+  return events.reschedule(id, checkTimes(times));
 }
 
-/** Deletes an Event; `alsoInGoogle` deletes a Pushed Event's Google copy too. Undo brings it back in nexo only. */
-export async function deleteEvent(id: string, alsoInGoogle: boolean): Promise<events.EventSnapshot> {
+export async function deleteEvent(id: string): Promise<events.EventSnapshot> {
   await requireSession();
   checkText(id, "id");
-  return calendars.removeEvent({ eventId: id, alsoInGoogle: alsoInGoogle === true });
+  return events.delete(id);
 }
 
 export async function restoreEvent(snapshot: events.EventSnapshot): Promise<events.CalendarEvent> {

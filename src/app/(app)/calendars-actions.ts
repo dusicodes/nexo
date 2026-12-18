@@ -1,10 +1,8 @@
 "use server";
 
 import * as calendars from "@/calendars/calendars";
-import { EventNotFoundError, type EventTimes } from "@/events/events";
-import { TaskNotFoundError, type TaskPlan } from "@/tasks/tasks";
+import type { EventTimes } from "@/events/events";
 import type { CalendarColour } from "@/calendar/colours";
-import { checkZone } from "./check-zone";
 import { requireSession } from "./require-session";
 
 /**
@@ -99,6 +97,16 @@ export async function refreshCalendars(): Promise<calendars.OwnerCalendar[]> {
   return calendars.list();
 }
 
+function checkZone(zone: unknown): string {
+  checkText(zone, "A time zone");
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+  } catch {
+    throw new Error(`Not a time zone: ${zone}`);
+  }
+  return zone;
+}
+
 /**
  * The outside Calendars' Events from `from` to `to` (ISO instants), with times
  * given without a zone read in the browser's own `zone`.
@@ -112,99 +120,6 @@ export async function loadExternalEvents(
   checkText(from, "A start");
   checkText(to, "An end");
   return calendars.eventsBetween(new Date(from), new Date(to), checkZone(zone));
-}
-
-/** The Events and Tasks pushed to Google, with the Calendar each was pushed to. */
-export async function loadPushed(): Promise<calendars.PushedItem[]> {
-  await requireSession();
-  return calendars.pushed();
-}
-
-/** Why an Event was not written to Google, for the page to say in its own words. */
-export type PushFailure = "not-writable" | "google" | "already-pushed" | "gone";
-
-export type PushResult = { ok: true } | { ok: false; reason: PushFailure };
-
-/** Writes a nexo Event to a Google Calendar the owner chose; the Event stays in nexo whatever happens. */
-export async function pushEventToGoogle(eventId: string, calendarId: string, zone: string): Promise<PushResult> {
-  await requireSession();
-  checkText(eventId, "An id");
-  checkText(calendarId, "An id");
-  try {
-    await calendars.pushEvent({ eventId, calendarId, zone: checkZone(zone) });
-    return { ok: true };
-  } catch (error) {
-    if (error instanceof calendars.NotWritableError) {
-      return { ok: false, reason: "not-writable" };
-    }
-    if (error instanceof calendars.GoogleWriteError) {
-      return { ok: false, reason: "google" };
-    }
-    if (error instanceof calendars.AlreadyPushedError) {
-      return { ok: false, reason: "already-pushed" };
-    }
-    if (error instanceof EventNotFoundError) {
-      return { ok: false, reason: "gone" };
-    }
-    throw error;
-  }
-}
-
-/** Writes a timed Task to a Google Calendar the owner chose; the Task stays in nexo whatever happens. */
-export async function pushTaskToGoogle(
-  taskId: string,
-  calendarId: string,
-  zone: string,
-): Promise<PushResult | { ok: false; reason: "not-timed" }> {
-  await requireSession();
-  checkText(taskId, "An id");
-  checkText(calendarId, "An id");
-  try {
-    await calendars.pushTask({ taskId, calendarId, zone: checkZone(zone) });
-    return { ok: true };
-  } catch (error) {
-    if (error instanceof calendars.TaskNotTimedError) {
-      return { ok: false, reason: "not-timed" };
-    }
-    if (error instanceof calendars.NotWritableError) {
-      return { ok: false, reason: "not-writable" };
-    }
-    if (error instanceof calendars.GoogleWriteError) {
-      return { ok: false, reason: "google" };
-    }
-    if (error instanceof calendars.AlreadyPushedError) {
-      return { ok: false, reason: "already-pushed" };
-    }
-    if (error instanceof TaskNotFoundError) {
-      return { ok: false, reason: "gone" };
-    }
-    throw error;
-  }
-}
-
-/**
- * Gives a Task a new Planned day and time from the Calendar, where a change
- * that reaches Google was confirmed. `alsoInGoogle` says whether clearing the
- * time takes the Task's Google Event away too.
- */
-export async function planTaskInGoogle(
-  id: string,
-  plan: TaskPlan,
-  zone: string,
-  alsoInGoogle: boolean,
-): Promise<void> {
-  await requireSession();
-  checkText(id, "An id");
-  if (typeof plan !== "object" || plan === null) {
-    throw new Error("A Planned day and time are needed.");
-  }
-  await calendars.planTask({
-    taskId: id,
-    plan: { plannedDay: plan.plannedDay, plannedTime: plan.plannedTime },
-    zone: checkZone(zone),
-    confirmed: true,
-    alsoInGoogle: alsoInGoogle === true,
-  });
 }
 
 /** Moves or renames a Google Event the owner organises, in Google, once the owner has confirmed it. */
