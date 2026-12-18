@@ -51,8 +51,8 @@ calendar, email, reading, and code in one quiet place, plus an assistant that tu
 day's inputs into a plan. One user, one data set, no sharing or team machinery. Source of
 truth: `PRD.md`.
 
-**v1 direction (selected):** the daily planning loop with calendar, GitHub and reading
-inputs, built in that order after Tasks. The calendar shows nexo's own Events and timed
+**v1 direction (selected):** the daily planning loop with calendar, Notes, GitHub and
+reading inputs, built in that order after Tasks. The calendar shows nexo's own Events and timed
 Tasks, Subscriptions (ICS links) and Google Calendar accounts, read first and writable
 later; the assistant plans the day from the todo list, proposes when to do the day's
 Tasks, and produces a daily summary; a git dashboard
@@ -69,8 +69,9 @@ proposal must change or the principle must be deliberately revisited.
    wherever possible. Local features work without a network; providers are sources and
    sinks, never the system of record.
 2. **Privacy by default.** User content leaves the device only through an explicit,
-   user-initiated call to a specific provider. No content telemetry, no engagement
-   analytics on user data.
+   user-initiated call to a specific provider, or through a background AI use the user has
+   switched on by name, each off until then (ADR-0005). No content telemetry, no
+   engagement analytics on user data.
 3. **Calm, modern, minimal UI.** Quiet by design, no engagement dark patterns. The
    interface presents a plan, not a feed of interruptions.
 4. **Web-first with a Tauri 2 desktop path.** The Next.js web app is the primary surface
@@ -139,6 +140,7 @@ Boundary rules:
 | Events | `events` table, read and written only through the Events module (`src/events/events.ts`), for Events made in nexo (issue #41). An Event's day is a `YYYY-MM-DD` local day and its start and end are `HH:MM` wall-clock text on that day, `"24:00"` meaning midnight at its end (D12); it starts and ends on the same day, and the module refuses anything else. Moving and resizing are one call (`reschedule`) that sets day, start and end. Deleting returns a full snapshot and restoring re-inserts it, as for Tasks. The wall-clock rules, quarter-hour snapping, the side-by-side layout of overlapping Events and the Panel's "next Event" are pure functions in `src/calendar/times.ts` that the page shares, tested; the page's own code (drag handling, saving changes and reloading on failure, the Panel) has no automated test and was checked by hand in a browser. The module is tested against in-memory PGlite with the real migrations | `implemented` |
 | Calendars and Subscriptions | `subscriptions` table and the nexo Calendar's on/off switch (a `settings` key), read and written only through the Calendars module (`src/calendars/calendars.ts`, issue #43). Adding a Subscription fetches its link on the server first and refuses one that does not give an iCal calendar; a `webcal://` link is read as `https://`. The row keeps the calendar text from the last fetch that worked (the provider cache, see section 14) and when it was fetched; a failed refresh keeps that copy and marks the Subscription as failing. Its Events are read out of the copy for the range the Calendar shows, by pure functions in `src/calendar/ics.ts` over `ical.js`: repeating Events (RRULE, RDATE, EXDATE, changed and cancelled occurrences) are expanded only for that range, timed Events come out as UTC instants with each occurrence's clock time read in its own zone (the calendar's own VTIMEZONE where it has one, which ical.js also uses to match an UNTIL, EXDATE or RECURRENCE-ID given in UTC; an IANA TZID it does not define through the runtime's Intl data; floating times in the browser's zone), and all-day Events as days (D12). Known limits: with an IANA TZID the calendar does not define, a UTC UNTIL, EXDATE or RECURRENCE-ID is compared without the zone; a repeat is expanded from its first occurrence and stops after 20,000, so an old hourly series may show nothing. One copy that cannot be read hides only its own Events. The parsed copy is kept in server memory per fetch. Tested with fixture `.ics` files (`src/calendar/fixtures/`), and the module against in-memory PGlite with a fake `fetch`; no test reaches a real link | `implemented` |
 | Calendar accounts | `calendar_accounts` and `account_calendars` tables, read and written only through the Calendars module (`src/calendars/accounts.ts`, behind `calendars.ts`, issue #44). An account row holds Google's refresh token, encrypted with `BETTER_AUTH_SECRET` and never sent to the browser; access tokens are not stored. The account has its own on/off switch, over each calendar's. Each of its calendars keeps the owner's colour and on/off switch (a refresh changes only the name, and adds and removes calendars as Google's list does) and one copy of its Events as JSON: instants or days (D12). The copy covers 90 days back to 400 days ahead of the fetch, with repeating Events expanded by Google; the Calendar shows nothing from an account outside that window. Cancelled occurrences and "working location" entries are left out. Disconnecting deletes the account and, by cascade, its calendars and copies, and asks Google to revoke the token (which ends nexo's whole grant for that Google account, sign-in consent included; an open session is unaffected). A calendar that cannot be read keeps its last copy; a token Google no longer takes keeps the copies and asks the owner to connect again. Google's calendar colour becomes the nearest of nexo's five. Tested against in-memory PGlite with a fake Google; connecting real accounts was checked by the owner, refresh across days was not | `implemented` |
+| Notes | Unbuilt. Notes, Notebooks and the Journal, read and written only through a Notes module of their own, as for Tasks. A body is Markdown text (D14, ADR-0004) within a defined subset: two heading levels, lists, `- [ ]` checkboxes, quotes, code, bold, italic, links; anything else is kept as literal text. A Link is stored as `[[Title]]`, so titles are unique ignoring case (untitled Notes aside), renaming rewrites the Links to a Note in the same transaction, and Backlinks are found from the bodies. A Note belongs to at most one Notebook; an Entry also has its day as `YYYY-MM-DD` text (D11), at most one a day. Deleting returns a snapshot that restores, as for Tasks. The editor is Tiptap, subject to checking that its Markdown support returns the subset unchanged | `selected` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
 - **Data ownership:** each module writes its entities only through repositories. The UI
@@ -259,10 +261,18 @@ provider data before it is cached into the local database.
   events). Runs without per-action confirmation within the current session.
 - **Class L (local mutation):** create/update/delete local data (tasks, notes, reading
   list). Runs with lightweight confirmation or an undo affordance; the exact UX is `proposed`.
+  Assistant tools over the Notes module would split the same way: reading and searching Notes
+  in class R, writing them in class L (`proposed`).
 - **Class W (external write):** anything that changes an external account (send email,
   create a calendar event, comment on or merge a PR). Requires explicit per-action
   confirmation rendered by the UI, and is disabled by default until the user enables the
   integration's write scope.
+
+**Background AI uses (`selected`, D15, ADR-0005):** an AI call the user did not start runs
+only if its own named switch is on. Suggested titles is the first: once per untitled Note,
+after a pause in typing, it sends that Note's body (up to 2,000 characters) and the other
+Notes' titles to the provider. The result is only offered; accepting it is the user's act.
+The check belongs on the server, in front of the provider call, not only in the page.
 
 **Enforcement:** the tool registry enforces these classes mechanically. Prompts are not
 the enforcement layer: model output is untrusted input, and no prompt can elevate a tool
@@ -439,9 +449,9 @@ out-of-scope sections, and change only with the PRD):
 - **Phase 1, v1:** in order: todo list (Today); calendar, starting with the Focus/Panel
   shell and nexo's own Events and timed Tasks, then Subscriptions, then read-only Google
   Calendar accounts, then Google writes, plus Suggested times (AI time-blocking, issue
-  #46) as its own Calendar slice once Tasks have Planned times; read-first GitHub
+  #46) as its own Calendar slice once Tasks have Planned times; Notes; read-first GitHub
   dashboard; reading list; the daily planning loop. Calendar moved here from Phase 2 on
-  2026-11-27 (spec #39).
+  2026-11-27 (spec #39). Notes joined it on 2026-12-18, after the Calendar slices.
 - **Phase 2 (deferred):** Notion calendar integration and email inbox aggregation.
 - **Phase 3 (deferred):** feeds/digest, read-only finance widgets, multi-device sync, and
   local models if the desktop path warrants them.
@@ -480,6 +490,15 @@ out-of-scope sections, and change only with the PRD):
   for nexo Events, issue #41, Planned times, issue #42, Subscription Events, issue #43,
   and Calendar account Events, issue #44).
 
+- **D14** A Note's body is Markdown text and the local database is its only home; `.md`
+  files are an export, never a second copy kept in step (ADR
+  `docs/adr/0004-notes-are-markdown-in-the-local-database.md`; `selected`).
+
+- **D15** Background AI uses are switched on one by one, each named, off until then and
+  sending the least it needs (ADR
+  `docs/adr/0005-background-ai-uses-are-switched-on-one-by-one.md`; `selected`). Amends
+  principle 2.
+
 **Recording further decisions:** significant decisions beyond this list get a dated entry
 in the change log below; decisions with long-term consequences also get a short ADR in
 `docs/adr/`.
@@ -492,6 +511,9 @@ in the change log below; decisions with long-term consequences also get a short 
   later runs local models depends on offline-AI priority, latency, and cost.
 - **Class L confirmation UX:** how much friction keeps the calm UI calm without making
   local mutations unsafe.
+- **AI in Notes:** questions and diagrams beside the text, suggested Notebooks and related
+  Notes. Related Notes would send text from many Notes, so it needs its own switch (D15) and
+  a decision on whether the Journal is left out. To be designed once plain Notes are in use.
 - **Email integration order:** Gmail first vs Microsoft first when inbox aggregation lands.
 - **Signed-out local use:** the web app now requires sign-in for every page, which
   conflicts with the local-first principle that local features work without a network or
@@ -537,6 +559,13 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-18 - Notes designed, not built: a new feature in Phase 1 after the Calendar
+  slices, with Notebooks, a Journal, Links, search, quick capture, export and Suggested
+  titles. Bodies are Markdown in the local database (D14, ADR-0004); principle 2 now allows
+  background AI uses switched on one by one (D15, ADR-0005). While Notes is the Focus with
+  its list showing, the other Panels tuck to the edges as for the Calendar (ADR-0001);
+  hiding the list lets them float again. Reference mockup: `docs/design/notes.html`.
+  Updates sections 3, 4, 6, 8, 12, 13 and 14.
 - 2026-12-11 - Google Calendar accounts, read-only (issue #44, spec #39): `calendar_accounts`
   and `account_calendars` tables, a Google adapter, and a connect and callback route of
   their own beside Better Auth. Refresh tokens are stored encrypted; Events are cached for
