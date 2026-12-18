@@ -140,15 +140,17 @@ Boundary rules:
 | Events | `events` table, read and written only through the Events module (`src/events/events.ts`), for Events made in nexo (issue #41). An Event's day is a `YYYY-MM-DD` local day and its start and end are `HH:MM` wall-clock text on that day, `"24:00"` meaning midnight at its end (D12); it starts and ends on the same day, and the module refuses anything else. Moving and resizing are one call (`reschedule`) that sets day, start and end. Deleting returns a full snapshot and restoring re-inserts it, as for Tasks. The wall-clock rules, quarter-hour snapping, the side-by-side layout of overlapping Events and the Panel's "next Event" are pure functions in `src/calendar/times.ts` that the page shares, tested; the page's own code (drag handling, saving changes and reloading on failure, the Panel) has no automated test and was checked by hand in a browser. The module is tested against in-memory PGlite with the real migrations | `implemented` |
 | Calendars and Subscriptions | `subscriptions` table and the nexo Calendar's on/off switch (a `settings` key), read and written only through the Calendars module (`src/calendars/calendars.ts`, issue #43). Adding a Subscription fetches its link on the server first and refuses one that does not give an iCal calendar; a `webcal://` link is read as `https://`. The row keeps the calendar text from the last fetch that worked (the provider cache, see section 14) and when it was fetched; a failed refresh keeps that copy and marks the Subscription as failing. Its Events are read out of the copy for the range the Calendar shows, by pure functions in `src/calendar/ics.ts` over `ical.js`: repeating Events (RRULE, RDATE, EXDATE, changed and cancelled occurrences) are expanded only for that range, timed Events come out as UTC instants with each occurrence's clock time read in its own zone (the calendar's own VTIMEZONE where it has one, which ical.js also uses to match an UNTIL, EXDATE or RECURRENCE-ID given in UTC; an IANA TZID it does not define through the runtime's Intl data; floating times in the browser's zone), and all-day Events as days (D12). Known limits: with an IANA TZID the calendar does not define, a UTC UNTIL, EXDATE or RECURRENCE-ID is compared without the zone; a repeat is expanded from its first occurrence and stops after 20,000, so an old hourly series may show nothing. One copy that cannot be read hides only its own Events. The parsed copy is kept in server memory per fetch. Tested with fixture `.ics` files (`src/calendar/fixtures/`), and the module against in-memory PGlite with a fake `fetch`; no test reaches a real link | `implemented` |
 | Calendar accounts | `calendar_accounts` and `account_calendars` tables, read and written only through the Calendars module (`src/calendars/accounts.ts`, behind `calendars.ts`, issue #44). An account row holds Google's refresh token, encrypted with `BETTER_AUTH_SECRET` and never sent to the browser; access tokens are not stored. The account has its own on/off switch, over each calendar's. Each of its calendars keeps the owner's colour and on/off switch (a refresh changes only the name, and adds and removes calendars as Google's list does) and one copy of its Events as JSON: instants or days (D12). The copy covers 90 days back to 400 days ahead of the fetch, with repeating Events expanded by Google; the Calendar shows nothing from an account outside that window. Cancelled occurrences and "working location" entries are left out. Disconnecting deletes the account and, by cascade, its calendars and copies, and asks Google to revoke the token (which ends nexo's whole grant for that Google account, sign-in consent included; an open session is unaffected). A calendar that cannot be read keeps its last copy; a token Google no longer takes keeps the copies and asks the owner to connect again. Google's calendar colour becomes the nearest of nexo's five. Tested against in-memory PGlite with a fake Google; connecting real accounts was checked by the owner, refresh across days was not | `implemented` |
-| Notes | Unbuilt. Notes, Notebooks and the Journal, read and written only through a Notes module of their own, as for Tasks. A body is Markdown text (D14, ADR-0004) within a defined subset: two heading levels, lists, `- [ ]` checkboxes, quotes, code, bold, italic, links; anything else is kept as literal text. A Link is stored as `[[Title]]`, so titles are unique ignoring case (untitled Notes aside), renaming rewrites the Links to a Note in the same transaction, and Backlinks are found from the bodies. A Note belongs to at most one Notebook; an Entry also has its day as `YYYY-MM-DD` text (D11), at most one a day. Deleting returns a snapshot that restores, as for Tasks. The editor is Tiptap, subject to checking that its Markdown support returns the subset unchanged | `selected` |
+| Notes | `notes` table, read and written only through the Notes module (`src/notes/notes.ts`, issue #57). A body is Markdown text (D14, ADR-0004) within a defined subset: two heading levels, bullet and numbered lists, `- [ ]` checkboxes, quotes, code, rules, bold, italic and http(s) links; anything else, `[[Title]]` included, is kept as literal text. The editor is Tiptap. Its own Markdown support changed 13 of 34 samples of the subset when loaded and saved, so `src/notes/markdown.ts` reads with Tiptap's reader limited to the subset and writes with a writer of nexo's own, which uses the plainest text that reads back the same (bold or italic that Markdown cannot express, as inside a word beside brackets, gives way to the plain words); the round trip is an automated test. Titles are unique ignoring case through a nullable unique `title_key` (untitled Notes have none), and a taken one is refused with a free one offered. The browser makes a new Note's id, so it is stored only once something is written in it; a Note left empty is not listed and is thrown away when the owner leaves it. Saving the same text again does not count as an edit. Deleting returns a snapshot that restores, as for Tasks, under a free title if the old one was taken meanwhile. Tested against in-memory PGlite with the real migrations | `implemented` |
+| Notebooks, Links and the Journal | Unbuilt, to live in the Notes module. A Link is stored as `[[Title]]`; renaming rewrites the Links to a Note in the same transaction, and Backlinks are found from the bodies. A Note belongs to at most one Notebook; an Entry also has its day as `YYYY-MM-DD` text (D11), at most one a day | `selected` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
 - **Data ownership:** each module writes its entities only through repositories. The UI
   and the AI tool layer mutate data through the same repositories; no ad-hoc SQL anywhere.
-- **Repositories so far:** the Tasks module, the Events module and the Calendars module.
-  The Today page reaches Tasks through Server Functions (`src/app/(app)/today-actions.ts`) and the
+- **Repositories so far:** the Tasks module, the Events module, the Calendars module and the
+  Notes module. The Today page reaches Tasks through Server Functions (`src/app/(app)/today-actions.ts`) and the
   Calendar reaches Events through `src/app/(app)/calendar-actions.ts` and Calendars through
-  `src/app/(app)/calendars-actions.ts`; each Server
+  `src/app/(app)/calendars-actions.ts`, and Notes are reached through
+  `src/app/(app)/notes-actions.ts`; each Server
   Function checks the session itself before calling the module. Assistant tools calling the same module is
   `selected` (D4).
 - **Sync-ready by construction:** because every read and write passes through
@@ -162,10 +164,12 @@ Boundary rules:
 of ADR-0001 (`src/app/(app)/shell.tsx`). One feature is the Focus and each other one is a
 Panel showing a summary; clicking a Panel focuses it, and the Focus remounts, so each
 feature loads its own data whether it is the Focus or a Panel (Today's Panel calls the
-same Server Functions as the Today page). Features so far: Today and the Calendar. While the
+same Server Functions as the Today page). Features so far: Today, the Calendar and Notes. A Panel can
+open one thing in its feature, such as a Note, which the Focus is given as `item`. While the
 Calendar is the Focus the Panels float from the bottom corner, below its controls, so
 Today's Tasks stay tickable (dragging them from the Today Panel onto the Calendar is
-not built). Below 1280px a nav
+not built). While Notes is the Focus with its list showing, the page keeps clear of the
+Panels' side instead, until Panels can tuck. Below 1280px a nav
 bar replaces the Panels. The browser clock (`src/app/(app)/clock.ts`) is shared by Today
 and the Calendar. The Calendar's day arithmetic (weeks Monday to Sunday, Week and Day
 views, the heading) is pure functions in `src/calendar/days.ts`, and its wall-clock
@@ -202,7 +206,13 @@ refreshed like Subscriptions'. An Event that two outside Calendars both carry sh
 not compared. Connecting leaves the page for Google and returns to the
 Calendar saying how it went (`use-connect-outcome.ts`). The round trip through Google has
 was checked by the owner with real accounts; the chips and menu were checked by hand in a
-browser. The shell and the Calendar view themselves have no automated
+browser. Notes (issue #57, `src/app/(app)/notes.tsx`, `use-notes.ts`) show the list beside
+the open Note, or the Note alone; on a narrow screen they are two steps. The editor
+(`note-editor.tsx`) turns Markdown into the real thing as it is typed, and `/` at the
+start of a line opens a menu of block kinds (`block-menu.tsx`). Titles and bodies save as the
+owner types, through one queue for the whole page (`src/notes/drafts.ts`, tested) that outlives
+the Notes Focus: a save that fails is retried and its text kept, and the browser asks
+before closing with text unsaved. The shell, the Notes view and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -424,7 +434,10 @@ owner draws, moves, resizes, renames and deletes nexo's own Events (issue #41, s
 set on Today, and sit on the Calendar, in the hours or the day's strip, where they can be
 dragged and ticked (issue #42). Pasted ICS links show as read-only Subscriptions beside
 nexo's own Events, and each Calendar can be switched on or off (issue #43). Google
-accounts can be connected, showing all their calendars read-only (issue #44). Today is
+accounts can be connected, showing all their calendars read-only (issue #44). Notes can be
+written, edited and deleted with undo, and the latest ones show in a Notes Panel (issue
+#57); Notebooks, Links, search, quick capture, export, the Journal and Suggested titles
+are not built. Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -492,7 +505,8 @@ out-of-scope sections, and change only with the PRD):
 
 - **D14** A Note's body is Markdown text and the local database is its only home; `.md`
   files are an export, never a second copy kept in step (ADR
-  `docs/adr/0004-notes-are-markdown-in-the-local-database.md`; `selected`).
+  `docs/adr/0004-notes-are-markdown-in-the-local-database.md`; bodies `implemented`, issue
+  #57; export `selected`).
 
 - **D15** Background AI uses are switched on one by one, each named, off until then and
   sending the least it needs (ADR
@@ -559,6 +573,11 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-18 - Notes: write, edit and delete (issue #57, spec #55): `notes` table, Notes
+  module, Focus, Panel and autosave. Tiptap is the editor, but nexo writes the Markdown
+  itself, because Tiptap's own Markdown support did not return the subset unchanged. Until
+  Panels can tuck, the Notes list keeps clear of them instead. Updates sections 6, 7, 12
+  and 13.
 - 2026-12-18 - Notes designed, not built: a new feature in Phase 1 after the Calendar
   slices, with Notebooks, a Journal, Links, search, quick capture, export and Suggested
   titles. Bodies are Markdown in the local database (D14, ADR-0004); principle 2 now allows

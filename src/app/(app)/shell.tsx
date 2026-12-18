@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { cn } from "cn";
 import { Calendar, CalendarSummary } from "./calendar";
+import { Notes } from "./notes";
+import { NotesSummary } from "./notes-summary";
 import { Today } from "./today";
 import { TodaySummary } from "./today-summary";
 import { useConnectOutcome } from "./use-connect-outcome";
@@ -12,7 +14,8 @@ import { useConnectOutcome } from "./use-connect-outcome";
  * as the Focus, every other one floats as a Panel with a glanceable summary,
  * and clicking a Panel makes it the Focus. While the Calendar is the Focus the
  * Panels float from the bottom corner, below its controls, so Today's Tasks
- * stay in reach while planning. Below xl there is no room beside the Focus
+ * stay in reach while planning. A Panel can open one thing in its feature, such
+ * as a Note, which the Focus gets as `item`. Below xl there is no room beside the Focus
  * column, so a plain nav bar takes the Panels' place.
  *
  * Not yet: dragging, colouring or tucking Panels (with more features, the
@@ -20,21 +23,29 @@ import { useConnectOutcome } from "./use-connect-outcome";
  * Assistant, which becomes the starting Focus once it has a Focus view.
  */
 
+type FeatureViews = {
+  label: string;
+  focus: React.ComponentType<{ item: string | null }>;
+  summary: React.ComponentType<{ onOpen: (item?: string) => void }>;
+};
+
 const FEATURES = {
   today: { label: "Today", focus: Today, summary: TodaySummary },
   calendar: { label: "Calendar", focus: Calendar, summary: CalendarSummary },
-} as const;
+  notes: { label: "Notes", focus: Notes, summary: NotesSummary },
+} as const satisfies Record<string, FeatureViews>;
 
 type Feature = keyof typeof FEATURES;
 
 const ALL = Object.keys(FEATURES) as Feature[];
 
 export function Shell() {
-  const [chosen, setFocus] = useState<Feature | null>(null);
+  const [chosen, setChosen] = useState<{ feature: Feature; item: string | null } | null>(null);
+  const setFocus = (feature: Feature, item: string | null = null) => setChosen({ feature, item });
   // Coming back from connecting a Google account lands on the Calendar.
   const outcome = useConnectOutcome();
-  const focus: Feature = chosen ?? (outcome === null ? "today" : "calendar");
-  const Focus = FEATURES[focus].focus;
+  const focus: Feature = chosen?.feature ?? (outcome === null ? "today" : "calendar");
+  const { focus: Focus }: FeatureViews = FEATURES[focus];
   const panels = ALL.filter((feature) => feature !== focus);
 
   return (
@@ -66,12 +77,12 @@ export function Shell() {
         key={focus}
         className="flex flex-1 flex-col animate-in duration-300 fade-in slide-in-from-bottom-1 motion-reduce:animate-none"
       >
-        <Focus />
+        <Focus item={chosen?.item ?? null} />
       </div>
 
       <div className="hidden xl:block">
         {panels.map((feature, index) => {
-          const { label, summary: Summary } = FEATURES[feature];
+          const { label, summary: Summary }: FeatureViews = FEATURES[feature];
           const offset = index * 280;
           const place =
             focus === "calendar"
@@ -84,7 +95,7 @@ export function Shell() {
               place={place}
               onOpen={() => setFocus(feature)}
             >
-              <Summary />
+              <Summary onOpen={(item) => setFocus(feature, item)} />
             </Panel>
           );
         })}
