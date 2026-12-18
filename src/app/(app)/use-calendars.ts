@@ -9,9 +9,14 @@ import { isVisible } from "@/calendar/visibility";
 import { shownOnce } from "@/calendar/duplicates";
 import type { OwnerCalendar, ExternalEvent } from "@/calendars/calendars";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
+import { defaultTarget, type DefaultFallback } from "@/calendar/targets";
+import { NEXO_CALENDAR_ID } from "@/calendar/colours";
 import {
+  addEventToGoogle,
   addSubscription,
   changeOwnedGoogleEvent,
+  chooseDefaultCalendar,
+  loadDefaultCalendar,
   deleteOwnedGoogleEvent,
   loadCalendars,
   removeCalendarAccount,
@@ -79,6 +84,8 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
   const [fetches, setFetches] = useState(0);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // The Calendar the owner chose for new Events (GLOSSARY.md, Default calendar).
+  const [chosenDefault, setChosenDefault] = useState<string>(NEXO_CALENDAR_ID);
 
   /** Accounts disconnected here, so a refresh already on its way cannot bring them back. */
   const disconnected = useRef(new Set<string>());
@@ -89,6 +96,11 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     loadCalendars().then(
       (loaded) => current && setCalendars(loaded),
       () => current && setError("Couldn't load your Calendars. Reload to try again."),
+    );
+    loadDefaultCalendar().then(
+      (loaded) => current && setChosenDefault(loaded),
+      // nexo's own until the choice can be read.
+      () => undefined,
     );
     return () => {
       current = false;
@@ -160,8 +172,55 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     setFetches((count) => count + 1);
   };
 
+  // Where new Events go: the Default calendar while it can take them, otherwise nexo's own.
+  const target: { id: string; fallback: DefaultFallback | null } =
+    calendars === null ? { id: NEXO_CALENDAR_ID, fallback: null } : defaultTarget(calendars, chosenDefault);
+
   return {
     calendars,
+    /** The Calendar the owner chose for new Events, which may since have stopped taking them. */
+    chosenDefault,
+    /** Where a new Event goes unless the owner picks another for it, and why that is not their Default calendar. */
+    defaultTarget: target,
+    /** Makes a Calendar the Default calendar. */
+    chooseDefault: (id: string) => {
+      const before = chosenDefault;
+      setError(null);
+      setChosenDefault(id);
+      chooseDefaultCalendar(id).catch(() => {
+        setChosenDefault(before);
+        failed("Couldn't change where new Events go.")();
+      });
+    },
+    /** Makes a new Event in a Google calendar: it shows at once, then Google is told. */
+    addGoogleEvent: (calendarId: string, title: string, times: EventTimes) => {
+      if (title.trim() === "") {
+        return;
+      }
+      setError(null);
+      const zone = ownZone();
+      const placeholder: ExternalEvent = {
+        id: `${calendarId}:saving-${crypto.randomUUID()}`,
+        calendarId,
+        title: title.trim(),
+        location: null,
+        allDay: false,
+        start: instantAt(times.day, times.start, zone),
+        end: instantAt(times.day, times.end, zone),
+      };
+      setEvents((shown) => [...shown, placeholder]);
+      addEventToGoogle(calendarId, title, times, zone).then(
+        (made) =>
+          // A fetch may already have brought it; keep one copy.
+          setEvents((shown) =>
+            shown.flatMap((event) => (event.id === placeholder.id ? [made] : event.id === made.id ? [] : [event])),
+          ),
+        () => {
+          setEvents((shown) => shown.filter((event) => event.id !== placeholder.id));
+          setError(`Couldn't add “${title.trim()}” to Google. Nothing was saved.`);
+        },
+      );
+    },
     /** Moves a Google Event the owner organises, once confirmed: it shows moved at once, then Google is told. */
     moveGoogleEvent: (event: ExternalEvent, times: EventTimes) => {
       setError(null);

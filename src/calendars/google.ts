@@ -1,4 +1,4 @@
-import type { GoogleWallTime } from "@/calendar/push";
+import type { GoogleWallTime } from "@/calendar/targets";
 import { readAuthConfig } from "@/lib/auth-config";
 
 /**

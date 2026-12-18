@@ -132,7 +132,7 @@ export function fakeGoogle(accounts: FakeAccount[], { pageSize = 100, calendarLi
         if (refusing.has(calendar.id)) {
           return json({ error: "backend error" }, 500);
         }
-        const event = { id: `google-${++created}`, status: "confirmed", ...(payload as object) };
+        const event = { id: `google-${++created}`, status: "confirmed", organizer: { self: true }, ...(payload as object) };
         (calendar.events ??= []).push(event);
         return json(event);
       }

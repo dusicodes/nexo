@@ -35,7 +35,7 @@ export {
   type AccountCalendar,
   type ConnectFailure,
 } from "./accounts";
-export { changeGoogleEvent, removeGoogleEvent } from "./owned";
+export { addGoogleEvent, changeGoogleEvent, removeGoogleEvent } from "./owned";
 
 export type NexoCalendar = {
   kind: "nexo";
@@ -109,6 +109,7 @@ export class CalendarNotFoundError extends Error {
 
 const NEXO_SHOWN_KEY = "calendar.nexo.shown";
 const NEXO_COLOUR_KEY = "calendar.nexo.colour";
+const DEFAULT_KEY = "calendar.default";
 
 type SubscriptionRow = typeof subscriptions.$inferSelect;
 
@@ -145,6 +146,31 @@ async function keepNexoSetting(key: string, value: unknown): Promise<void> {
 
 async function subscriptionRows(): Promise<SubscriptionRow[]> {
   return getDb().select().from(subscriptions).orderBy(asc(subscriptions.seq));
+}
+
+/**
+ * The Calendar the owner chose for new Events (GLOSSARY.md, Default
+ * calendar): nexo's own until they choose a Google calendar. It may since
+ * have stopped taking Events; `defaultTarget` (src/calendar/targets.ts) says
+ * where new Events go then.
+ */
+export async function defaultCalendar(): Promise<string> {
+  const [row] = await getDb().select().from(settings).where(eq(settings.key, DEFAULT_KEY));
+  return typeof row?.value === "string" ? row.value : NEXO_CALENDAR_ID;
+}
+
+/** Makes nexo's own Calendar, or a Google calendar nexo may write to, the Default calendar. */
+export async function chooseDefaultCalendar(id: string): Promise<void> {
+  if (id !== NEXO_CALENDAR_ID) {
+    const calendar = (await accounts.list()).find((candidate) => candidate.id === id);
+    if (calendar === undefined) {
+      throw new CalendarNotFoundError(id);
+    }
+    if (!calendar.writable || calendar.reconnect) {
+      throw new accounts.NotWritableError(id);
+    }
+  }
+  await keepNexoSetting(DEFAULT_KEY, id);
 }
 
 /** Every Calendar: nexo's own first, then the Calendar accounts', then the Subscriptions. */

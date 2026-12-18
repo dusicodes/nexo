@@ -10,6 +10,7 @@ import type { CalendarEvent } from "@/events/events";
 import type { AccountCalendar, OwnerCalendar, SubscriptionCalendar, ExternalEvent } from "@/calendars/calendars";
 import type { LocalDate } from "@/tasks/local-date";
 import { AccountChip, CONNECT_URL, OUTCOME } from "./calendar-accounts";
+import { DefaultCalendarChoice } from "./calendar-default";
 import { Swatches } from "./swatches";
 import type { SubscribeProblem, useCalendars } from "./use-calendars";
 import { useConnectOutcome } from "./use-connect-outcome";
@@ -334,12 +335,13 @@ export function CalendarList({ calendars }: { calendars: Calendars }) {
         </button>
         <a
           href={CONNECT_URL}
-          title="nexo only reads its calendars"
+          title="nexo reads its calendars, and adds Events to them if you allow it"
           className="px-1.5 font-serif text-sm text-muted-foreground italic transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Add a Google account
         </a>
       </div>
+      <DefaultCalendarChoice calendars={calendars} />
       {notes.length > 0 && <p className="mt-2 font-serif text-[13px] text-faint italic">{notes.join(" ")}</p>}
       {outcome !== null && (
         <p role="status" className="mt-2 font-serif text-sm text-muted-foreground italic">

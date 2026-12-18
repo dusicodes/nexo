@@ -37,6 +37,8 @@ export type AccountCalendar = {
   canWrite: boolean;
   /** True when nexo may write Events to this Calendar: the account allows it and Google lets the owner edit it. */
   writable: boolean;
+  /** True for the account's main calendar, the one named by its address. */
+  main: boolean;
 };
 
 /** Thrown when a Calendar cannot be written to: it is not there, read-only, or its account needs reconnecting. */
@@ -101,6 +103,7 @@ function toCalendar({ calendar, account }: { calendar: CalendarRow; account: Acc
     reconnect: account.needsReconnect,
     canWrite: account.canWrite,
     writable: account.canWrite && calendar.editable,
+    main: calendar.googleId === account.email,
   };
 }
 
@@ -341,16 +344,20 @@ export async function editableEvent(calendarId: string, googleEventId: string): 
   return event;
 }
 
-/** Replaces one cached Event with what Google now says, or drops it (null). */
+/** Replaces one cached Event with what Google now says, adds it when it is new, or drops it (null). */
 export async function recordEvent(calendarId: string, googleEventId: string, now: GoogleEvent | null): Promise<void> {
   const [row] = (await calendarRows()).filter(({ calendar }) => calendar.id === calendarId);
   if (row === undefined) {
     return;
   }
   const replacement = now === null ? null : fromGoogle(now);
-  const kept = (JSON.parse(row.calendar.events) as OutsideEvent[]).flatMap((event) =>
+  const cached = JSON.parse(row.calendar.events) as OutsideEvent[];
+  const kept = cached.flatMap((event) =>
     event.id !== googleEventId ? [event] : replacement === null ? [] : [replacement],
   );
+  if (replacement !== null && !cached.some((event) => event.id === googleEventId)) {
+    kept.push(replacement);
+  }
   await getDb()
     .update(accountCalendars)
     .set({ events: JSON.stringify(kept) })

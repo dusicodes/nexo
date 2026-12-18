@@ -1,15 +1,58 @@
-import type { EventTimes } from "@/events/events";
-import { toGoogleTimes } from "@/calendar/push";
+import { BlankEventTitleError, InvalidEventTimeError, type EventTimes } from "@/events/events";
+import { fromGoogle } from "@/calendar/google-events";
+import { isSameDaySpan } from "@/calendar/times";
+import { isLocalDate } from "@/tasks/local-date";
+import type { OutsideEvent } from "@/calendar/ics";
+import { toGoogleTimes } from "@/calendar/targets";
 import * as accounts from "./accounts";
 import * as google from "./google";
 
+type ExternalEvent = OutsideEvent & { calendarId: string };
+
 /**
- * Changing the Google Events the owner organises (GLOSSARY.md, Event): one
- * timed Event with no one else invited. Google is written first, in the
+ * Writing the owner's Google Events (GLOSSARY.md, Event; ADR-0006): new Events
+ * made in a Google calendar, and changes to one timed Event the owner
+ * organises with no one else invited. Google is written first, in the
  * owner's zone and without telling anyone; the Calendar's cached copy follows
  * at once and the next fetch settles it. `calendarId` is nexo's id for the
  * Calendar, `googleEventId` Google's for the Event.
  */
+
+/**
+ * Makes a new Event in a Google calendar, in the owner's zone, and shows it at
+ * once. It is then a plain Google Event: nexo keeps no copy of its own.
+ * Returns the Event as the Calendar lists it.
+ */
+export async function addGoogleEvent(input: {
+  calendarId: string;
+  title: string;
+  times: EventTimes;
+  zone: string;
+}): Promise<ExternalEvent> {
+  const title = input.title.trim();
+  if (title === "") {
+    throw new BlankEventTitleError();
+  }
+  if (!isLocalDate(input.times.day) || !isSameDaySpan(input.times.start, input.times.end)) {
+    throw new InvalidEventTimeError(input.times);
+  }
+  const target = await accounts.writer(input.calendarId);
+  let created: google.GoogleEvent;
+  try {
+    created = await google.insertEvent(target.bearer, target.googleId, {
+      summary: title,
+      ...toGoogleTimes(input.times, input.zone),
+    });
+  } catch (error) {
+    throw new accounts.GoogleWriteError({ cause: error });
+  }
+  await accounts.recordEvent(input.calendarId, created.id, created);
+  const shown = fromGoogle(created);
+  if (shown === null) {
+    throw new accounts.GoogleWriteError();
+  }
+  return { ...shown, id: `${input.calendarId}:${shown.id}`, calendarId: input.calendarId };
+}
 
 /** Moves or renames a Google Event the owner organises. */
 export async function changeGoogleEvent(input: {

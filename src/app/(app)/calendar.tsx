@@ -35,6 +35,9 @@ import {
   outsideSpansOfDay,
 } from "./calendar-subscriptions";
 import { isVisible } from "@/calendar/visibility";
+import { googleTargets } from "@/calendar/targets";
+import type { NexoCalendar } from "@/calendars/calendars";
+import { CalendarPicker, type PickableCalendar } from "./calendar-picker";
 import { DayTasks, leavingStrip, StripTasks, tasksOfDay } from "./calendar-tasks";
 import { useLocalDate, useMinuteOfDay } from "./clock";
 import { UndoToast } from "./undo-toast";
@@ -70,6 +73,8 @@ export function Calendar() {
   const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const calendars = useCalendars(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const nexoShown = calendars.isShown(NEXO_CALENDAR_ID);
+  // A new Event is drawn only where it will show once saved: nexo's own while on, or the Default calendar in Google.
+  const canDraw = nexoShown || calendars.defaultTarget.id !== NEXO_CALENDAR_ID;
   const nexoColour =
     calendars.calendars?.find((calendar) => calendar.id === NEXO_CALENDAR_ID)?.colour ?? NEXO_COLOUR;
   const calendarTasks = useCalendarTasks(days?.[0] ?? null, days?.[days.length - 1] ?? null);
@@ -103,10 +108,13 @@ export function Calendar() {
   }, [pending]);
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
+  // The Calendar the new Event goes to: the Default calendar unless the owner picks another for it.
+  const [draftCalendar, setDraftCalendar] = useState<string>(NEXO_CALENDAR_ID);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const { drag, pressHours, pressEvent, pressTask } = useEventDrag({
     onDraw: (times) => {
       setDraft({ title: "", ...times });
+      setDraftCalendar(calendars.defaultTarget.id);
       setRenamingId(DRAFT_ID);
     },
     // The new Event, moved before it is named, is not saved until it is.
@@ -132,12 +140,27 @@ export function Calendar() {
   };
   const saveTitle = (event: CalendarEvent, title: string) => {
     if (event.id === DRAFT_ID) {
-      calendarEvents.add(title, event);
+      const times = { day: event.day, start: event.start, end: event.end };
+      if (draftTargets.some((calendar) => calendar.id === draftCalendar && calendar.kind === "account")) {
+        calendars.addGoogleEvent(draftCalendar, title, times);
+      } else {
+        calendarEvents.add(title, times);
+      }
     } else if (title.trim() !== event.title) {
       calendarEvents.rename(event.id, title);
     }
     stopRenaming();
   };
+  // Where a new Event can go: nexo's own, then the Google calendars that can take it.
+  const draftTargets: PickableCalendar[] = [
+    // nexo's own only while it is switched on, or the new Event would vanish once saved.
+    ...(calendars.calendars ?? []).filter(
+      (calendar): calendar is NexoCalendar => calendar.kind === "nexo" && nexoShown,
+    ),
+    ...googleTargets(calendars.calendars ?? []),
+  ];
+  const draftColour =
+    draftTargets.find((calendar) => calendar.id === draftCalendar)?.colour ?? nexoColour;
   const isPast = ({ day, end }: { day: LocalDate; end: string }) =>
     today !== null &&
     now !== null &&
@@ -231,6 +254,28 @@ export function Calendar() {
       </div>
 
       <CalendarList calendars={calendars} />
+
+      {draft !== null && renamingId === DRAFT_ID && draftTargets.length > 1 && (
+        <div
+          role="group"
+          aria-label="Where the new Event goes"
+          className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-serif text-sm text-muted-foreground italic"
+        >
+          <span>Enter adds it to</span>
+          <CalendarPicker
+            label="Calendar of the new Event"
+            value={draftCalendar}
+            options={draftTargets}
+            keepsTitle
+            onChoose={(id) => {
+              setDraftCalendar(id);
+              // Back to the title, so Enter saves it there.
+              document.querySelector<HTMLInputElement>("[data-event-title]")?.focus();
+            }}
+          />
+          {draftCalendar !== NEXO_CALENDAR_ID && <span>in Google</span>}
+        </div>
+      )}
 
       {pending !== null && (
         <div
@@ -326,9 +371,7 @@ export function Calendar() {
                 )}
               </div>
               {days.map((day) => {
-                const own = nexoShown
-                  ? eventsOfDay(day, calendarEvents.events, drag, draft)
-                  : [];
+                const own = eventsOfDay(day, nexoShown ? calendarEvents.events : [], drag, draft);
                 const outside = outsideSpans.filter((span) => span.day === day);
                 const timedTasks = tasksOfDay(day, calendarTasks.tasks, held).hours;
                 // Events, Subscription Events and timed Tasks share the day's width where they overlap.
@@ -343,12 +386,12 @@ export function Calendar() {
                     {...{ [DAY_HOURS]: day }}
                     className={cn(
                       "relative border-l border-border",
-                      nexoShown && "cursor-crosshair",
+                      canDraw && "cursor-crosshair",
                     )}
                     onPointerDown={(pointer) => {
                       // Only a press on the empty hours draws; Events handle their own.
-                      // With nexo's own Calendar switched off, a new Event would vanish, so none is drawn.
-                      if (nexoShown && pointer.target === pointer.currentTarget) {
+                      // A new Event goes where it can be seen: with nexo's own switched off, only to Google.
+                      if (canDraw && pointer.target === pointer.currentTarget) {
                         pressHours(pointer);
                       }
                     }}
@@ -386,6 +429,7 @@ export function Calendar() {
                     <DayEvents
                       events={own}
                       colour={nexoColour}
+                      draftColour={draftColour}
                       placed={placed}
                       hourPx={HOUR_PX}
                       heldId={heldId(drag)}

@@ -152,3 +152,41 @@ export async function deleteOwnedGoogleEvent(calendarId: string, googleEventId: 
   checkText(googleEventId, "An id");
   await calendars.removeGoogleEvent({ calendarId, googleEventId });
 }
+
+/** The Calendar the owner chose for new Events (GLOSSARY.md, Default calendar). */
+export async function loadDefaultCalendar(): Promise<string> {
+  await requireSession();
+  return calendars.defaultCalendar();
+}
+
+/** Makes nexo's own Calendar, or a Google calendar nexo may write to, the Default calendar. */
+export async function chooseDefaultCalendar(id: string): Promise<void> {
+  await requireSession();
+  checkText(id, "An id");
+  await calendars.chooseDefaultCalendar(id);
+}
+
+/**
+ * Makes a new Event in a Google calendar the owner chose for it, in their
+ * zone. The owner chose the calendar on the Event, so there is no further
+ * confirmation (ADR-0006). Returns the Event as the Calendar lists it.
+ */
+export async function addEventToGoogle(
+  calendarId: string,
+  title: string,
+  times: EventTimes,
+  zone: string,
+): Promise<calendars.ExternalEvent> {
+  await requireSession();
+  checkText(calendarId, "An id");
+  checkText(title, "A title");
+  if (typeof times !== "object" || times === null) {
+    throw new Error("An Event's day, start and end are needed.");
+  }
+  return calendars.addGoogleEvent({
+    calendarId,
+    title,
+    times: { day: times.day, start: times.start, end: times.end },
+    zone: checkZone(zone),
+  });
+}

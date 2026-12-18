@@ -33,6 +33,8 @@ const school = (): FakeAccount => ({
       accessRole: "owner",
       events: [structuredClone(dentist), structuredClone(invitation)],
     },
+    { id: "assignments@group.test", summary: "Asignments", accessRole: "owner", events: [] },
+    { id: "holidays@group.test", summary: "Holidays", accessRole: "reader", events: [] },
   ],
 });
 
@@ -64,6 +66,7 @@ describe("Changing Google Events the owner organises", () => {
   const week = [new Date("2026-12-21T00:00:00Z"), new Date("2026-12-28T00:00:00Z")] as const;
   const shown = async () => calendars.eventsBetween(...week, "Europe/London");
   const calendarId = async () => (await calendars.list()).find((calendar) => calendar.kind === "account")!.id;
+  const calendarNamed = async (name: string) => (await calendars.list()).find((calendar) => calendar.name === name)!.id;
   const writes = (method: string) =>
     google.requests.filter((request) => request.method === method && request.url.pathname.includes("/events/"));
 
@@ -145,5 +148,103 @@ describe("Changing Google Events the owner organises", () => {
 
     expect(writes("DELETE")).toHaveLength(1);
     expect((await shown()).map((event) => event.title)).toEqual(["Team lunch"]);
+  });
+
+  describe("making a new Event in a Google calendar", () => {
+    const inserts = () =>
+      google.requests.filter((request) => request.method === "POST" && request.url.pathname.endsWith("/events"));
+    const meeting = { title: " Study block ", times: { day: "2026-12-23", start: "14:00", end: "15:30" } as const };
+
+    it("writes it to the calendar chosen, in the owner's zone, and lists it at once as a Google Event", async () => {
+      const id = await calendarNamed("Asignments");
+
+      const made = await calendars.addGoogleEvent({ calendarId: id, ...meeting, zone: "Europe/London" });
+
+      const [insert] = inserts();
+      expect(insert.url.pathname).toBe("/calendar/v3/calendars/assignments%40group.test/events");
+      expect(insert.payload).toEqual({
+        summary: "Study block",
+        start: { dateTime: "2026-12-23T14:00:00", timeZone: "Europe/London" },
+        end: { dateTime: "2026-12-23T15:30:00", timeZone: "Europe/London" },
+      });
+      expect(made).toMatchObject({ calendarId: id, title: "Study block", start: "2026-12-23T14:00:00.000Z" });
+      expect((await shown()).find((event) => event.title === "Study block")).toMatchObject({
+        id: made.id,
+        calendarId: id,
+        editable: true,
+      });
+    });
+
+    it("refuses a calendar nexo may not write to, sending nothing", async () => {
+      await expect(
+        calendars.addGoogleEvent({ calendarId: await calendarNamed("Holidays"), ...meeting, zone: "Europe/London" }),
+      ).rejects.toBeInstanceOf(calendars.NotWritableError);
+      await expect(
+        calendars.addGoogleEvent({ calendarId: "nexo", ...meeting, zone: "Europe/London" }),
+      ).rejects.toBeInstanceOf(calendars.NotWritableError);
+
+      expect(inserts()).toEqual([]);
+    });
+
+    it("refuses a blank title or times that are not one span of one day", async () => {
+      const id = await calendarNamed("Asignments");
+      await expect(
+        calendars.addGoogleEvent({ calendarId: id, title: " ", times: meeting.times, zone: "Europe/London" }),
+      ).rejects.toThrow();
+      await expect(
+        calendars.addGoogleEvent({
+          calendarId: id,
+          title: "Late",
+          times: { day: "2026-12-23", start: "15:00", end: "14:00" },
+          zone: "Europe/London",
+        }),
+      ).rejects.toThrow();
+
+      expect(inserts()).toEqual([]);
+    });
+
+    it("lists nothing new when Google refuses", async () => {
+      google.refusing.add("assignments@group.test");
+
+      await expect(
+        calendars.addGoogleEvent({ calendarId: await calendarNamed("Asignments"), ...meeting, zone: "Europe/London" }),
+      ).rejects.toBeInstanceOf(calendars.GoogleWriteError);
+
+      expect((await shown()).map((event) => event.title)).not.toContain("Study block");
+    });
+  });
+
+  describe("the Default calendar", () => {
+    it("is nexo's own until the owner chooses another", async () => {
+      expect(await calendars.defaultCalendar()).toBe("nexo");
+    });
+
+    it("can be a Google calendar nexo may write to, and nexo's own again", async () => {
+      const id = await calendarNamed("Asignments");
+
+      await calendars.chooseDefaultCalendar(id);
+      expect(await calendars.defaultCalendar()).toBe(id);
+
+      await calendars.chooseDefaultCalendar("nexo");
+      expect(await calendars.defaultCalendar()).toBe("nexo");
+    });
+
+    it("cannot be a calendar nexo may not write to, or one that is not there", async () => {
+      await expect(calendars.chooseDefaultCalendar(await calendarNamed("Holidays"))).rejects.toBeInstanceOf(
+        calendars.NotWritableError,
+      );
+      await expect(calendars.chooseDefaultCalendar("nowhere")).rejects.toBeInstanceOf(calendars.CalendarNotFoundError);
+      expect(await calendars.defaultCalendar()).toBe("nexo");
+    });
+
+    it("marks each account's main calendar", async () => {
+      const accountCalendars = (await calendars.list()).filter((calendar) => calendar.kind === "account");
+
+      expect(accountCalendars.map((calendar) => [calendar.name, calendar.main])).toEqual([
+        ["me@school.test", true],
+        ["Asignments", false],
+        ["Holidays", false],
+      ]);
+    });
   });
 });

@@ -314,6 +314,7 @@ export function eventsOfDay(
 export function DayEvents({
   events,
   colour,
+  draftColour,
   placed,
   hourPx,
   heldId,
@@ -329,6 +330,8 @@ export function DayEvents({
   events: CalendarEvent[];
   /** nexo's own Calendar's colour, washed under its Events. */
   colour: CalendarColour;
+  /** The colour of the Calendar the new Event being named will go to. */
+  draftColour: CalendarColour;
   /** Where each sits across the day, worked out with the day's other entries, timed Tasks included (sideBySide). */
   placed: Map<string, Placement>;
   hourPx: number;
@@ -361,7 +364,7 @@ export function DayEvents({
         role="group"
         aria-label={`${event.title || "New Event"}, ${time}`}
         tabIndex={saving || renaming ? undefined : 0}
-        data-calendar-colour={colour}
+        data-calendar-colour={isDraft ? draftColour : colour}
         className={cn(
           "group/event calendar-wash absolute touch-none overflow-hidden rounded-lg px-[7px] py-[3px] text-[12.5px] leading-[1.3] text-foreground select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           saving ? "pointer-events-none" : "cursor-grab",
@@ -470,6 +473,7 @@ function TitleInput({
       autoFocus
       defaultValue={title}
       aria-label="Event title"
+      data-event-title=""
       placeholder="Name this Event"
       className="w-full bg-transparent p-0 text-[12.5px] outline-none placeholder:font-serif placeholder:text-foreground placeholder:italic"
       onFocus={(focus) => {
@@ -487,6 +491,10 @@ function TitleInput({
         }
       }}
       onBlur={(blur) => {
+        // Choosing the new Event's Calendar beside it does not end the title (calendar-picker.tsx).
+        if (blur.relatedTarget instanceof Element && blur.relatedTarget.closest("[data-keeps-title]") !== null) {
+          return;
+        }
         const value = blur.currentTarget.value;
         finish(() => onDone(value));
       }}
