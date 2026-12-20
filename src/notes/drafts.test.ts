@@ -151,6 +151,16 @@ describe("what the owner has typed but not yet saved", () => {
     expect(saved[1]).toEqual(["a", { body: "two" }]);
   });
 
+  it("keeps saying where a Note starts until nothing typed is left to save", async () => {
+    drafts.write("a", { body: " ", startIn: "uni" });
+    await vi.advanceTimersByTimeAsync(650);
+    drafts.write("a", { body: " one" });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(saved[1]).toEqual(["a", { body: " one", startIn: "uni" }]);
+    expect(drafts.anyUnsaved()).toBe(false);
+  });
+
   it("says when everything typed is stored at last, after failures too", async () => {
     working = false;
     let stored = false;

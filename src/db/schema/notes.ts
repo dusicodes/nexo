@@ -1,4 +1,5 @@
 import { integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { notebooks } from "./notebooks";
 
 /**
  * Notes (see GLOSSARY.md). Only the Notes module (src/notes) reads or writes
@@ -10,6 +11,9 @@ import { integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
  * worked out in src/notes/titles.ts rather than by an expression index, which
  * is outside Drizzle's portable subset.
  *
+ * notebook_id is the one Notebook the Note is in, null for none; deleting the
+ * Notebook keeps the Note.
+ *
  * updated_at is when the owner last changed the Note, which is the order the
  * list is in; seq settles ties, as for Tasks.
  */
@@ -19,6 +23,7 @@ export const notes = pgTable("notes", {
   title: text("title").notNull().default(""),
   titleKey: text("title_key").unique(),
   body: text("body").notNull().default(""),
+  notebookId: text("notebook_id").references(() => notebooks.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
 });

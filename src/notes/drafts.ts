@@ -186,10 +186,16 @@ export class Drafts {
   }
 }
 
-/** What was typed after `sent` was: only that is still to be saved. */
+/**
+ * What was typed after `sent` was: only that is still to be saved. `startIn`
+ * stays with it, as the save may have held nothing worth starting a Note for.
+ */
 function changedSince(sent: NoteChanges, now: NoteChanges): NoteChanges {
-  return {
+  const typed = {
     ...(now.title === sent.title ? {} : { title: now.title }),
     ...(now.body === sent.body ? {} : { body: now.body }),
   };
+  return Object.keys(typed).length === 0 || now.startIn === undefined
+    ? typed
+    : { ...typed, startIn: now.startIn };
 }

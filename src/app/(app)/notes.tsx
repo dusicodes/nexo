@@ -9,6 +9,7 @@ import type { LocalDate } from "@/tasks/local-date";
 import { useLocalDate } from "./clock";
 import { useSaveState } from "./note-drafts";
 import { NoteEditor } from "./note-editor";
+import { HeldNoteChip, NotebookRow, NoteNotebook, useNoteDrag } from "./notebooks";
 import { UndoToast } from "./undo-toast";
 import { useNotes, type OpenNote } from "./use-notes";
 
@@ -25,6 +26,8 @@ export function Notes({ item }: { item: string | null }) {
   const day = useLocalDate();
   const {
     notes,
+    viewed,
+    books,
     open,
     opening,
     clash,
@@ -45,6 +48,10 @@ export function Notes({ item }: { item: string | null }) {
   const [reading, setReading] = useState(item !== null);
   // The Note just started here, whose editor takes the caret.
   const [started, setStarted] = useState(false);
+
+  const { held, press, swallowClick } = useNoteDrag((id, notebookId) =>
+    books.move(id, books.notebooks.find((notebook) => notebook.id === notebookId) ?? null),
+  );
 
   const titles = (notes ?? []).flatMap((note) => (note.title === "" ? [] : [note.title]));
 
@@ -87,9 +94,23 @@ export function Notes({ item }: { item: string | null }) {
                 New Note
               </button>
             </div>
-            {notes !== null && day !== null && (
-              <NoteList notes={notes} openId={open?.id ?? null} day={day} onChoose={choose} />
+            {notes !== null && <NotebookRow notebooks={books} over={held?.over} />}
+            {viewed !== null && day !== null && (
+              <NoteList
+                notes={viewed}
+                openId={open?.id ?? null}
+                day={day}
+                onChoose={choose}
+                onPress={press}
+                onClickCapture={swallowClick}
+              />
             )}
+            {books.viewing !== null && viewed?.length === 0 && (
+              <p className="font-serif text-[15px] text-muted-foreground italic">
+                No Notes here yet. Write one, or move one here.
+              </p>
+            )}
+            {held !== null && <HeldNoteChip held={held}>{listedName(held.note)}</HeldNoteChip>}
           </aside>
 
           <div className={cn("min-w-0 md:block", !reading && "hidden")}>
@@ -132,6 +153,13 @@ export function Notes({ item }: { item: string | null }) {
                 day={day}
                 clash={clash}
                 autoFocus={started}
+                notebook={
+                  <NoteNotebook
+                    notebookId={open.notebookId}
+                    notebooks={books}
+                    onMove={(to) => books.move(open.id, to)}
+                  />
+                }
                 onTitle={changeTitle}
                 onTitleDone={saveNow}
                 onBody={changeBody}
@@ -173,14 +201,19 @@ function NoteList({
   openId,
   day,
   onChoose,
+  onPress,
+  onClickCapture,
 }: {
   notes: NoteListing[];
   openId: string | null;
   day: LocalDate;
   onChoose: (id: string) => void;
+  /** A Note was pressed, which may be the start of dragging it. */
+  onPress: (event: React.PointerEvent, note: NoteListing) => void;
+  onClickCapture: (event: React.MouseEvent) => void;
 }) {
   return (
-    <ul className="-mx-2.5 flex flex-col gap-0.5">
+    <ul className="-mx-2.5 flex flex-col gap-0.5" onClickCapture={onClickCapture}>
       {notes.map((note) => (
         <li key={note.id}>
           <button
@@ -190,6 +223,7 @@ function NoteList({
               "block w-full rounded-[10px] px-2.5 py-1.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
               note.id === openId && "md:bg-muted",
             )}
+            onPointerDown={(event) => onPress(event, note)}
             onClick={() => onChoose(note.id)}
           >
             <span className="flex items-baseline justify-between gap-2.5">
@@ -226,6 +260,7 @@ function OpenNoteView({
   day,
   clash,
   autoFocus,
+  notebook,
   onTitle,
   onTitleDone,
   onBody,
@@ -240,6 +275,8 @@ function OpenNoteView({
   day: LocalDate;
   clash: TitleClash | null;
   autoFocus: boolean;
+  /** Says which Notebook the Note is in, and moves it. */
+  notebook: React.ReactNode;
   onTitle: (title: string) => void;
   /** The owner has finished with the title, so it need not wait to be saved. */
   onTitleDone: () => void;
@@ -283,24 +320,27 @@ function OpenNoteView({
           }
         }}
       />
-      <p role="status" className="mt-2 min-h-5 text-sm leading-5 text-muted-foreground">
-        {clash === null ? (
-          <SaveLine id={note.id} editedAt={editedAt} day={day} />
-        ) : (
-          <>
-            <span className="font-serif italic">
-              Another Note is already called “{clash.title}”.
-            </span>{" "}
-            <button
-              type="button"
-              className="text-link underline-offset-4 hover:text-link-hover hover:underline focus-visible:underline focus-visible:outline-none"
-              onClick={() => take(clash.free)}
-            >
-              Use “{clash.free}”
-            </button>
-          </>
-        )}
-      </p>
+      <div className="mt-2 flex min-h-5 flex-wrap items-baseline gap-x-2 text-sm leading-5 text-muted-foreground">
+        <p role="status">
+          {clash === null ? (
+            <SaveLine id={note.id} editedAt={editedAt} day={day} />
+          ) : (
+            <>
+              <span className="font-serif italic">
+                Another Note is already called “{clash.title}”.
+              </span>{" "}
+              <button
+                type="button"
+                className="text-link underline-offset-4 hover:text-link-hover hover:underline focus-visible:underline focus-visible:outline-none"
+                onClick={() => take(clash.free)}
+              >
+                Use “{clash.free}”
+              </button>
+            </>
+          )}
+        </p>
+        {clash === null && notebook}
+      </div>
       <div className="mt-5">
         <NoteEditor
           body={note.body}

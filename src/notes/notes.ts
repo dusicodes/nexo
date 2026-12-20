@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull, like, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { notes } from "@/db/schema";
+import { notebooks, notes } from "@/db/schema";
 import { isBlank } from "./blank";
 import { firstLine } from "./first-line";
 import { lineLinkingTo, renameLinks } from "./links";
@@ -8,7 +8,8 @@ import { cleanTitle, freeTitle, titleKey } from "./titles";
 
 /**
  * The Notes module: the only code that reads or writes Notes (GLOSSARY.md).
- * The Notes page and, later, the assistant's tools both go through it.
+ * The Notes page and, later, the assistant's tools both go through it. Its
+ * Notebooks are in notebooks.ts.
  *
  * A Note's id is made by whoever starts it, so a page can save a new Note the
  * same way as any other: the first write that holds something starts it.
@@ -21,6 +22,8 @@ export type Note = {
   title: string;
   /** Markdown, exactly as written (ADR-0004). */
   body: string;
+  /** The Notebook it is in, or null for none. */
+  notebookId: string | null;
   /** When the owner last changed it, as an ISO instant. */
   editedAt: string;
 };
@@ -31,8 +34,12 @@ export type NoteListing = Omit<Note, "body"> & {
   firstLine: string;
 };
 
-/** What to change in a Note; what is left out stays as it is. */
-export type NoteChanges = { title?: string; body?: string };
+/**
+ * What to change in a Note; what is left out stays as it is. `startIn` is the
+ * Notebook the Note joins if this write starts it, and means nothing after
+ * that: a stored Note changes Notebook only by being moved (notebooks.ts).
+ */
+export type NoteChanges = { title?: string; body?: string; startIn?: string | null };
 
 /**
  * A rename that rewrote Links, with what `undoRename` needs to take it back:
@@ -78,11 +85,11 @@ export class TitleTakenError extends Error {
   }
 }
 
-function toNote({ id, title, body, updatedAt }: Row): Note {
-  return { id, title, body, editedAt: updatedAt.toISOString() };
+function toNote({ id, title, body, notebookId, updatedAt }: Row): Note {
+  return { id, title, body, notebookId, editedAt: updatedAt.toISOString() };
 }
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
  * The Notes, most recently edited first; only the first `limit` if given. One
@@ -99,6 +106,7 @@ export async function list(limit?: number): Promise<NoteListing[]> {
     id: row.id,
     title: row.title,
     firstLine: firstLine(row.body),
+    notebookId: row.notebookId,
     editedAt: row.updatedAt.toISOString(),
   }));
 }
@@ -146,9 +154,10 @@ export async function write(id: string, changes: NoteChanges): Promise<Written> 
   };
   try {
     return await getDb().transaction(async (tx) => {
+      const notebookId = await existingNotebook(changes.startIn ?? null, tx);
       await tx
         .insert(notes)
-        .values({ id, ...titleColumns(title), body, createdAt: now, updatedAt: now })
+        .values({ id, ...titleColumns(title), body, notebookId, createdAt: now, updatedAt: now })
         .onConflictDoUpdate({ target: notes.id, set });
       const from = before?.title ?? "";
       const linking =
@@ -168,6 +177,18 @@ export async function write(id: string, changes: NoteChanges): Promise<Written> 
 }
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+/** `id` if there is such a Notebook, else null: one deleted meanwhile must not cost the owner the Note. */
+async function existingNotebook(
+  id: string | null,
+  db: Pick<Transaction, "select">,
+): Promise<string | null> {
+  if (id === null) {
+    return null;
+  }
+  const [found] = await db.select().from(notebooks).where(eq(notebooks.id, id));
+  return found?.id ?? null;
+}
 
 /**
  * Points every Link to `from` at `to`, and returns the bodies it changed as
@@ -279,7 +300,7 @@ export { deleteNote as delete };
 
 /**
  * Puts a deleted Note back from its snapshot, under a free title if another
- * Note took its title meanwhile. The snapshot may have travelled through the
+ * Note took its title meanwhile, and in no Notebook if its own is gone. The snapshot may have travelled through the
  * browser, so it is checked like any other input.
  */
 export async function restore(snapshot: NoteSnapshot): Promise<Note> {
@@ -288,24 +309,30 @@ export async function restore(snapshot: NoteSnapshot): Promise<Note> {
     checked.title === "" ? "" : freeTitle(checked.title, await otherTitles(checked.id));
   const [restored] = await getDb()
     .insert(notes)
-    .values({ ...checked, ...titleColumns(title) })
+    .values({
+      ...checked,
+      ...titleColumns(title),
+      notebookId: await existingNotebook(checked.notebookId, getDb()),
+    })
     .returning();
   return toNote(restored);
 }
 
-function checkSnapshot({ id, seq, title, body, createdAt, updatedAt }: NoteSnapshot) {
+function checkSnapshot(snapshot: NoteSnapshot) {
+  const { id, seq, title, body, notebookId, createdAt, updatedAt } = snapshot;
   if (
     typeof id !== "string" ||
     !UUID.test(id) ||
     !Number.isSafeInteger(seq) ||
     typeof title !== "string" ||
     typeof body !== "string" ||
+    !(notebookId === null || typeof notebookId === "string") ||
     !(createdAt instanceof Date) ||
     !(updatedAt instanceof Date)
   ) {
     throw new Error("Not a Note snapshot.");
   }
-  return { id, seq, title: cleanTitle(title), body, createdAt, updatedAt };
+  return { id, seq, title: cleanTitle(title), body, notebookId, createdAt, updatedAt };
 }
 
 /** Throws a Note away if it has no title and no body, as when the owner leaves it empty. */

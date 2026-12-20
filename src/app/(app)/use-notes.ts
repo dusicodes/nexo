@@ -12,19 +12,21 @@ import {
   discardEmptyNote,
   loadBacklinks,
   loadNote,
+  loadNotebooks,
   loadNotes,
   restoreNote,
   undoRename,
 } from "./notes-actions";
+import { useNotebooks } from "./use-notebooks";
 
 /** How long an "… · Undo" toast stays up. */
 const UNDO_MS = 5_000;
 
 /** The Note on the page, as it was opened; what is typed in it since is in `current`. */
-export type OpenNote = { id: string; title: string; body: string };
+export type OpenNote = { id: string; title: string; body: string; notebookId: string | null };
 
 /** What the owner just did, as the toast says it, and how to take it back. */
-type Undoable = { label: string; undo: () => Promise<void> };
+export type Undoable = { label: string; undo: () => Promise<void> };
 
 /** The Notes that link to a Note. */
 type LinkedFrom = { id: string; links: Backlink[] };
@@ -52,6 +54,33 @@ export function useNotes(first: string | null) {
   // Counts what was asked to be shown, so a Note that loads late never replaces a later choice.
   const asked = useRef(0);
 
+  const reload = () =>
+    loadNotes().then(setNotes, () => setMessage("Couldn't load your Notes again."));
+
+  const books = useNotebooks({
+    openNote: () => current.current,
+    notebookOf: (id) =>
+      (current.current?.id === id ? current.current : notes?.find((note) => note.id === id))
+        ?.notebookId ?? null,
+    place: (ids, notebookId) => {
+      const put = <T extends { id: string }>(note: T) =>
+        ids.includes(note.id) ? { ...note, notebookId } : note;
+      current.current = current.current && put(current.current);
+      setOpen((shown) => shown && put(shown));
+      setNotes((shown) => shown?.map(put) ?? null);
+    },
+    reload,
+    say: setMessage,
+    offerUndo: setUndoable,
+    withdrawUndo: (undoable) => setUndoable((shown) => (shown === undoable ? null : shown)),
+  });
+  const { setNotebooks } = books;
+  /** The Notes in the Notebook being viewed. */
+  const viewed =
+    books.viewing === null
+      ? notes
+      : (notes?.filter((note) => note.notebookId === books.viewing) ?? null);
+
   const show = (note: OpenNote | null) => {
     asked.current += 1;
     current.current = note;
@@ -63,11 +92,12 @@ export function useNotes(first: string | null) {
   useEffect(() => {
     let wanted = true;
     const start = async () => {
-      const loaded = await loadNotes();
+      const [loaded, notebooks] = await Promise.all([loadNotes(), loadNotebooks()]);
       if (!wanted) {
         return;
       }
       setNotes(loaded);
+      setNotebooks(notebooks);
       const id = first ?? loaded[0]?.id;
       if (id === undefined) {
         return;
@@ -92,7 +122,7 @@ export function useNotes(first: string | null) {
         void leave(left);
       }
     };
-  }, [first]);
+  }, [first, setNotebooks]);
 
   const openId = open?.id;
   useEffect(() => {
@@ -108,9 +138,6 @@ export function useNotes(first: string | null) {
       wanted = false;
     };
   }, [openId, titlesSaved]);
-
-  const reload = () =>
-    loadNotes().then(setNotes, () => setMessage("Couldn't load your Notes again."));
 
   /** Opens the open Note anew, after its body or title changed on the server. */
   const reopen = async (id: string) => {
@@ -202,9 +229,9 @@ export function useNotes(first: string | null) {
   }, [undoable]);
 
   /** Puts the open Note at the top of the list as last typed. */
-  const list = ({ id, title, body }: OpenNote) =>
+  const list = ({ id, title, body, notebookId }: OpenNote) =>
     setNotes((shown) => [
-      { id, title, firstLine: firstLine(body), editedAt: new Date().toISOString() },
+      { id, title, firstLine: firstLine(body), notebookId, editedAt: new Date().toISOString() },
       ...(shown ?? []).filter((listed) => listed.id !== id),
     ]);
 
@@ -238,6 +265,7 @@ export function useNotes(first: string | null) {
     try {
       const note = await fetchNote(id);
       if (asked.current === ask) {
+        books.reveal(note.notebookId);
         show(note);
       }
     } catch {
@@ -245,16 +273,24 @@ export function useNotes(first: string | null) {
     }
   };
 
+  /** Starts a Note in the Notebook being viewed. */
   const startNote = () => {
     setMessage(null);
-    if (current.current !== null && isBlank(current.current)) {
+    const note = current.current;
+    if (note !== null && isBlank(note)) {
+      if (note.notebookId !== books.viewing) {
+        void books.put(note.id, note.notebookId, books.viewing);
+      }
       return;
     }
     close();
-    show({ id: crypto.randomUUID(), title: "", body: "" });
+    show({ id: crypto.randomUUID(), title: "", body: "", notebookId: books.viewing });
   };
 
-  /** Opens the Note a Link names. An Unresolved Link starts one with that title; true if so. */
+  /**
+   * Opens the Note a Link names. An Unresolved Link starts one with that title,
+   * in the Notebook of the Note it was followed from; true if so.
+   */
   const followLink = (linked: string): boolean => {
     const found = notes?.find((note) => titleKey(note.title) === titleKey(linked));
     if (found !== undefined) {
@@ -262,10 +298,17 @@ export function useNotes(first: string | null) {
       return false;
     }
     setMessage(null);
+    const startIn = current.current?.notebookId ?? null;
     close();
-    const note = { id: crypto.randomUUID(), title: cleanTitle(linked), body: "" };
+    const note = {
+      id: crypto.randomUUID(),
+      title: cleanTitle(linked),
+      body: "",
+      notebookId: startIn,
+    };
+    books.reveal(startIn);
     show(note);
-    noteDrafts.write(note.id, { title: note.title });
+    noteDrafts.write(note.id, { title: note.title, startIn });
     void noteDrafts.settle(note.id);
     list(note);
     return true;
@@ -277,7 +320,7 @@ export function useNotes(first: string | null) {
     }
     const note = { ...current.current, body };
     current.current = note;
-    noteDrafts.write(note.id, { body });
+    noteDrafts.write(note.id, { body, startIn: note.notebookId });
     list(note);
   };
 
@@ -289,7 +332,7 @@ export function useNotes(first: string | null) {
     }
     const note = { ...current.current, title };
     current.current = note;
-    noteDrafts.write(note.id, { title });
+    noteDrafts.write(note.id, { title, startIn: note.notebookId });
     list(note);
   };
 
@@ -307,7 +350,7 @@ export function useNotes(first: string | null) {
     }
     setMessage(null);
     const listed = notes?.find((shown) => shown.id === note.id);
-    const next = notes?.find((shown) => shown.id !== note.id);
+    const next = viewed?.find((shown) => shown.id !== note.id);
     unlist(note.id);
     show(null);
     if (next !== undefined) {
@@ -348,6 +391,7 @@ export function useNotes(first: string | null) {
       const restored = await restoreNote(snapshot);
       setMessage(null);
       close();
+      books.reveal(restored.notebookId);
       show(restored);
     } catch {
       // The snapshot is all that is left of the Note, so it can be tried again.
@@ -366,6 +410,8 @@ export function useNotes(first: string | null) {
 
   return {
     notes,
+    viewed,
+    books,
     open,
     opening,
     clash,
@@ -386,15 +432,17 @@ export function useNotes(first: string | null) {
 /** A Note as last typed: text still waiting to be saved wins over what is stored. */
 async function fetchNote(id: string): Promise<OpenNote> {
   try {
-    const { title, body } = await loadNote(id);
-    return { id, title, body, ...noteDrafts.unsaved(id) };
+    const { title, body, notebookId } = await loadNote(id);
+    const unsaved = noteDrafts.unsaved(id);
+    return { id, title: unsaved?.title ?? title, body: unsaved?.body ?? body, notebookId };
   } catch (error) {
     const unsaved = noteDrafts.unsaved(id);
     if (unsaved === undefined) {
       throw error;
     }
     // A new Note whose first save has not worked yet is only here.
-    return { id, title: "", body: "", ...unsaved };
+    const { title = "", body = "", startIn = null } = unsaved;
+    return { id, title, body, notebookId: startIn };
   }
 }
 

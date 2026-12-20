@@ -1,5 +1,7 @@
 "use server";
 
+import type { NameProblem } from "@/notes/notebook-names";
+import * as notebooks from "@/notes/notebooks";
 import * as notes from "@/notes/notes";
 import type { TitleClash } from "@/notes/titles";
 import { requireSession } from "./require-session";
@@ -12,7 +14,19 @@ import { requireSession } from "./require-session";
 
 function checkId(id: string) {
   if (typeof id !== "string") {
-    throw new Error("A Note id must be text.");
+    throw new Error("An id must be text.");
+  }
+}
+
+function checkNotebookId(id: string | null) {
+  if (id !== null && typeof id !== "string") {
+    throw new Error("A Notebook id must be text, or null for none.");
+  }
+}
+
+function checkName(name: string) {
+  if (typeof name !== "string") {
+    throw new Error("A Notebook's name must be text.");
   }
 }
 
@@ -51,16 +65,19 @@ export async function saveNote(id: string, changes: notes.NoteChanges): Promise<
   if (typeof changes !== "object" || changes === null) {
     throw new Error("Not changes to a Note.");
   }
-  const { title, body } = changes;
+  const { title, body, startIn } = changes;
   if (![title, body].every((text) => text === undefined || typeof text === "string")) {
     throw new Error("A Note's title and body must be text.");
   }
+  if (startIn !== undefined) {
+    checkNotebookId(startIn);
+  }
   try {
-    const { note, renamed } = await notes.write(id, { title, body });
+    const { note, renamed } = await notes.write(id, { title, body, startIn });
     return { title: note?.title ?? "", clash: null, renamed };
   } catch (error) {
     if (error instanceof notes.TitleTakenError) {
-      const { note } = await notes.write(id, { body });
+      const { note } = await notes.write(id, { body, startIn });
       const clash = { title: error.title, free: error.free };
       return { title: note?.title ?? "", clash, renamed: null };
     }
@@ -101,4 +118,60 @@ export async function discardEmptyNote(id: string): Promise<void> {
   await requireSession();
   checkId(id);
   await notes.discardIfEmpty(id);
+}
+
+export async function loadNotebooks(): Promise<notebooks.Notebook[]> {
+  await requireSession();
+  return notebooks.list();
+}
+
+/** The Notebook as it is now, or why it can't have the name, for the page to say (see saveNote). */
+export type NamedNotebook =
+  | { notebook: notebooks.Notebook; problem: null }
+  | { notebook: null; problem: NameProblem };
+
+async function named(naming: Promise<notebooks.Notebook>): Promise<NamedNotebook> {
+  try {
+    return { notebook: await naming, problem: null };
+  } catch (error) {
+    if (error instanceof notebooks.NotebookNameError) {
+      return { notebook: null, problem: error.problem };
+    }
+    throw error;
+  }
+}
+
+export async function makeNotebook(name: string): Promise<NamedNotebook> {
+  await requireSession();
+  checkName(name);
+  return named(notebooks.make(name));
+}
+
+export async function renameNotebook(id: string, name: string): Promise<NamedNotebook> {
+  await requireSession();
+  checkId(id);
+  checkName(name);
+  return named(notebooks.rename(id, name));
+}
+
+export async function deleteNotebook(id: string): Promise<notebooks.NotebookSnapshot> {
+  await requireSession();
+  checkId(id);
+  return notebooks.remove(id);
+}
+
+export async function restoreNotebook(snapshot: notebooks.NotebookSnapshot): Promise<void> {
+  await requireSession();
+  if (typeof snapshot !== "object" || snapshot === null) {
+    throw new Error("Not a Notebook snapshot.");
+  }
+  await notebooks.restore(snapshot);
+}
+
+/** Puts a Note in a Notebook, or in none for null. */
+export async function moveNote(id: string, notebookId: string | null): Promise<void> {
+  await requireSession();
+  checkId(id);
+  checkNotebookId(notebookId);
+  await notebooks.moveNote(id, notebookId);
 }

@@ -142,7 +142,8 @@ Boundary rules:
 | Calendar accounts | `calendar_accounts` and `account_calendars` tables, read and written only through the Calendars module (`src/calendars/accounts.ts`, behind `calendars.ts`, issue #44). An account row holds Google's refresh token, encrypted with `BETTER_AUTH_SECRET` and never sent to the browser; access tokens are not stored. The account has its own on/off switch, over each calendar's. Each of its calendars keeps the owner's colour and on/off switch (a refresh changes only the name, and adds and removes calendars as Google's list does) and one copy of its Events as JSON: instants or days (D12). The copy covers 90 days back to 400 days ahead of the fetch, with repeating Events expanded by Google; the Calendar shows nothing from an account outside that window. Cancelled occurrences and "working location" entries are left out. Disconnecting deletes the account and, by cascade, its calendars and copies, and asks Google to revoke the token (which ends nexo's whole grant for that Google account, sign-in consent included; an open session is unaffected). A calendar that cannot be read keeps its last copy; a token Google no longer takes keeps the copies and asks the owner to connect again. Google's calendar colour becomes the nearest of nexo's five. Tested against in-memory PGlite with a fake Google; connecting real accounts was checked by the owner, refresh across days was not | `implemented` |
 | Notes | `notes` table, read and written only through the Notes module (`src/notes/notes.ts`, issue #57). A body is Markdown text (D14, ADR-0004) within a defined subset: two heading levels, bullet and numbered lists, `- [ ]` checkboxes, quotes, code, rules, bold, italic, http(s) links, and Links to Notes; anything else is kept as literal text. The editor is Tiptap. Its own Markdown support changed 13 of 34 samples of the subset when loaded and saved, so `src/notes/markdown.ts` reads with Tiptap's reader limited to the subset and writes with a writer of nexo's own, which uses the plainest text that reads back the same (bold or italic that Markdown cannot express, as inside a word beside brackets, gives way to the plain words); the round trip is an automated test. Titles are unique ignoring case through a nullable unique `title_key` (untitled Notes have none), and a taken one is refused with a free one offered. The browser makes a new Note's id, so it is stored only once something is written in it; a Note left empty is not listed and is thrown away when the owner leaves it. Saving the same text again does not count as an edit. Deleting returns a snapshot that restores, as for Tasks, under a free title if the old one was taken meanwhile. Tested against in-memory PGlite with the real migrations | `implemented` |
 | Links between Notes | A Link is `[[Title]]` in the body and nowhere else (issue #59). Finding and rewriting them are pure functions over Markdown (`src/notes/links.ts`) that step over code, `[[Title\|text]]` and `![[Title]]`; a test holds them to finding the same Links the editor shows. Titles drop `[`, `]` and `\|` so that any title can be linked. Replacing a title rewrites the Links to the Note in the same transaction, without counting as an edit of the Notes they are in, and returns their old bodies so the rename can be undone; giving a first title or clearing one rewrites nothing. Backlinks are found by reading the bodies that hold `[[`, not stored | `implemented` |
-| Notebooks and the Journal | Unbuilt, to live in the Notes module. A Note belongs to at most one Notebook; an Entry also has its day as `YYYY-MM-DD` text (D11), at most one a day | `selected` |
+| Notebooks | `notebooks` table and a nullable `notes.notebook_id`, read and written only through the Notes module (`src/notes/notebooks.ts`, issue #58), so a Note is in one Notebook or none. Names are unique ignoring case through `name_key`, at most 24 characters, and "All" and "Journal" are refused (`src/notes/notebook-names.ts`). A Note joins the Notebook named by the write that starts it; after that only a move changes it, which is not an edit. Deleting a Notebook takes its Notes out of it (the foreign key sets null) and returns a snapshot that puts back the Notebook and its Notes, except those moved elsewhere since. Tested against in-memory PGlite with the real migrations | `implemented` |
+| The Journal | Unbuilt, to live in the Notes module. An Entry has its day as `YYYY-MM-DD` text (D11), at most one a day | `selected` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
 - **Data ownership:** each module writes its entities only through repositories. The UI
@@ -218,7 +219,10 @@ before closing with text unsaved. A title is saved only when the owner is done w
 must not. Typing `[[` or `@` offers titles to link to (`editor-menu.tsx`). A Link shows as
 one piece and opens its Note when clicked, or starts it if no Note has the title; those
 are drawn faded from the list of titles on the page (`unresolved-links.ts`). "Linked
-from" lists the Backlinks under the body. The shell, the Notes view and the Calendar view themselves have no automated
+from" lists the Backlinks under the body. A row of Notebooks above the list (`notebooks.tsx`,
+`use-notebooks.ts`, issue #58) shows only the Notes of the one picked; a Note is moved by
+dragging it from the list onto a name, with a mouse or pen, or from the line under its
+title, and either can be undone. The shell, the Notes view and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -443,8 +447,8 @@ nexo's own Events, and each Calendar can be switched on or off (issue #43). Goog
 accounts can be connected, showing all their calendars read-only (issue #44). Notes can be
 written, edited and deleted with undo, and the latest ones show in a Notes Panel (issue
 #57), and link to each other with `[[Title]]`, shown from both ends and kept through a
-rename (issue #59); Notebooks, search, quick capture, export, the Journal and Suggested titles
-are not built. Today is
+rename (issue #59), and be grouped in Notebooks (issue #58); search, quick capture, export,
+the Journal and Suggested titles are not built. Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -580,6 +584,10 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-20 - Notebooks (issue #58, spec #55): `notebooks` table and `notes.notebook_id`, a
+  row of names above the list, moving a Note by dragging or from the Note, and renaming and
+  deleting with undo. A Note started from an Unresolved Link now joins the Notebook of the
+  Note it was followed from. Updates sections 6, 7 and 12.
 - 2026-12-18 - Links between Notes (issue #59, spec #55): `[[Title]]` in the body, a picker,
   Unresolved Links, renames that rewrite Links with undo, and Backlinks. Built before
   Notebooks (#58), so a Note started from an Unresolved Link joins no Notebook yet. Titles
