@@ -29,8 +29,12 @@ A Planned time the Assistant proposes for a Task, shown pencilled in on the Cale
 _Avoid_: Auto-schedule, AI block, recommendation
 
 **Event**:
-Anything on the Calendar with a start and end that is not a Task, such as the gym from 10 to 12, whether the user made it in nexo or it came from a Calendar account or a Subscription; only Events made in nexo can be moved.
+Anything on the Calendar with a start and end that is not a Task, such as the gym from 10 to 12, whether the user made it in nexo or it came from a Calendar account or a Subscription; only Events made in nexo, and Events the user organises on a Calendar account with no one else invited, can be moved, renamed, deleted or moved to another Calendar.
 _Avoid_: Time block, appointment, meeting
+
+**Default calendar**:
+The Calendar a new Event goes to unless the user picks another for it: nexo's own Calendar, or one of their Google calendars that nexo may write to. It is nexo's own until the user chooses Google. If it can no longer take Events, new Events go to nexo's own and the Calendar says why. An Event made in a Google calendar is an ordinary Google Event; nexo keeps no copy of it.
+_Avoid_: Target, push destination, primary calendar
 
 **Carried-over Task**:
 An open Task whose Planned day is before today, shown on Today until it is done or deleted.

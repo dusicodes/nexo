@@ -203,9 +203,14 @@ undo; the Calendar Panel names the next one today. A Task can have a Planned tim
 on Today; on the Calendar timed Tasks sit in the hours and the rest in each day's top
 strip, and you drag them between the two, across days, or by their bottom edge. Paste an
 iCal/ICS link (a holiday calendar, a university timetable) to subscribe to it as a
-read-only Calendar, or connect Google accounts to see all their calendars read-only (see
+read-only Calendar, or connect Google accounts to see all their calendars (see
 **Google Calendar accounts** below), and switch each Calendar on or off from the list
-under the Calendar's heading.
+under the Calendar's heading. With write access granted, choose where new Events go
+(nexo or one of your Google calendars) from the line under the Calendar list; each new
+Event shows that calendar beside its title, and you can pick another before pressing
+Enter. An Event in Google is written there and is an ordinary Google Event. Your own
+Google Events can be dragged and renamed in nexo; deleting one, or moving any Event to
+another calendar (the ⇄ button on it), asks first. Tasks stay in nexo.
 
 ### Requirements
 
@@ -268,13 +273,16 @@ Google for allowlisted accounts only.
 ### Google Calendar accounts
 
 Connecting a Google account to the Calendar is separate from signing in: any account can
-be connected, a school one included, and nexo only asks to read its calendars. It uses
+be connected, a school one included. nexo asks to read its calendars and to write Events to
+them; you can untick writing on Google's consent screen and the account stays read-only. It uses
 the same OAuth client as sign-in, so set these up once in the
 [Google Cloud console](https://console.cloud.google.com/), in that client's project:
 
 1. **APIs & Services → Library:** enable the **Google Calendar API**.
-2. **Data access** (OAuth consent screen): add the scope
-   `https://www.googleapis.com/auth/calendar.readonly`.
+2. **Data access** (OAuth consent screen): add the scopes
+   `https://www.googleapis.com/auth/calendar.readonly` and
+   `https://www.googleapis.com/auth/calendar.events`. Accounts connected before writing
+   existed need **Reconnect to allow writing** in their menu.
 3. **Clients:** on the OAuth client, add the authorized redirect URI
    `http://localhost:3000/api/calendar-accounts/google/callback` (your `BETTER_AUTH_URL`
    with that path).

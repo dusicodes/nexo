@@ -2,13 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import { addDays } from "@/calendar/days";
+import { instantAt } from "@/calendar/zones";
+import type { EventTimes } from "@/events/events";
 import type { CalendarColour } from "@/calendar/colours";
 import { isVisible } from "@/calendar/visibility";
 import { shownOnce } from "@/calendar/duplicates";
-import type { OwnerCalendar, ExternalEvent } from "@/calendars/calendars";
+import type { OwnerCalendar, ExternalEvent, EventSource, MovedEvent } from "@/calendars/calendars";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
+import { defaultTarget, type DefaultFallback } from "@/calendar/targets";
+import { NEXO_CALENDAR_ID } from "@/calendar/colours";
 import {
+  addEventToGoogle,
   addSubscription,
+  changeOwnedGoogleEvent,
+  chooseDefaultCalendar,
+  moveEventToCalendar,
+  loadDefaultCalendar,
+  deleteOwnedGoogleEvent,
   loadCalendars,
   removeCalendarAccount,
   loadExternalEvents,
@@ -75,6 +85,8 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
   const [fetches, setFetches] = useState(0);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // The Calendar the owner chose for new Events (GLOSSARY.md, Default calendar).
+  const [chosenDefault, setChosenDefault] = useState<string>(NEXO_CALENDAR_ID);
 
   /** Accounts disconnected here, so a refresh already on its way cannot bring them back. */
   const disconnected = useRef(new Set<string>());
@@ -85,6 +97,11 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     loadCalendars().then(
       (loaded) => current && setCalendars(loaded),
       () => current && setError("Couldn't load your Calendars. Reload to try again."),
+    );
+    loadDefaultCalendar().then(
+      (loaded) => current && setChosenDefault(loaded),
+      // nexo's own until the choice can be read.
+      () => undefined,
     );
     return () => {
       current = false;
@@ -147,8 +164,123 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     return calendar === undefined ? calendars === null : isVisible(calendar);
   };
 
+  /** Google's id for an outside Event, which nexo's id for it carries after the Calendar's. */
+  const googleIdOf = (event: ExternalEvent) => event.id.slice(event.calendarId.length + 1);
+
+  const googleFailed = (message: string) => () => {
+    setError(message);
+    // What Google holds is not known now: read the Events again.
+    setFetches((count) => count + 1);
+  };
+
+  // Where new Events go: the Default calendar while it can take them, otherwise nexo's own.
+  const target: { id: string; fallback: DefaultFallback | null } =
+    calendars === null ? { id: NEXO_CALENDAR_ID, fallback: null } : defaultTarget(calendars, chosenDefault);
+
   return {
     calendars,
+    /** The Calendar the owner chose for new Events, which may since have stopped taking them. */
+    chosenDefault,
+    /** Where a new Event goes unless the owner picks another for it, and why that is not their Default calendar. */
+    defaultTarget: target,
+    /** Makes a Calendar the Default calendar. */
+    chooseDefault: (id: string) => {
+      const before = chosenDefault;
+      setError(null);
+      setChosenDefault(id);
+      chooseDefaultCalendar(id).catch(() => {
+        setChosenDefault(before);
+        failed("Couldn't change where new Events go.")();
+      });
+    },
+    /** Makes a new Event in a Google calendar: it shows at once, then Google is told. */
+    addGoogleEvent: (calendarId: string, title: string, times: EventTimes) => {
+      if (title.trim() === "") {
+        return;
+      }
+      setError(null);
+      const zone = ownZone();
+      const placeholder: ExternalEvent = {
+        id: `${calendarId}:saving-${crypto.randomUUID()}`,
+        calendarId,
+        title: title.trim(),
+        location: null,
+        allDay: false,
+        start: instantAt(times.day, times.start, zone),
+        end: instantAt(times.day, times.end, zone),
+      };
+      setEvents((shown) => [...shown, placeholder]);
+      addEventToGoogle(calendarId, title, times, zone).then(
+        (made) =>
+          // A fetch may already have brought it; keep one copy.
+          setEvents((shown) =>
+            shown.flatMap((event) => (event.id === placeholder.id ? [made] : event.id === made.id ? [] : [event])),
+          ),
+        () => {
+          setEvents((shown) => shown.filter((event) => event.id !== placeholder.id));
+          setError(`Couldn't add “${title.trim()}” to Google. Nothing was saved.`);
+        },
+      );
+    },
+    /** Moves a Google Event the owner organises, once confirmed: it shows moved at once, then Google is told. */
+    moveGoogleEvent: (event: ExternalEvent, times: EventTimes) => {
+      setError(null);
+      const zone = ownZone();
+      setEvents((shown) =>
+        shown.map((other) =>
+          other.id === event.id && !other.allDay
+            ? { ...other, start: instantAt(times.day, times.start, zone), end: instantAt(times.day, times.end, zone) }
+            : other,
+        ),
+      );
+      changeOwnedGoogleEvent(event.calendarId, googleIdOf(event), { times }, zone).catch(
+        googleFailed("Couldn't move that Event in Google."),
+      );
+    },
+    /** Renames a Google Event the owner organises: it shows renamed at once, then Google is told. */
+    renameGoogleEvent: (event: ExternalEvent, title: string) => {
+      if (title.trim() === "" || title.trim() === event.title) {
+        return;
+      }
+      setError(null);
+      setEvents((shown) => shown.map((other) => (other.id === event.id ? { ...other, title: title.trim() } : other)));
+      changeOwnedGoogleEvent(event.calendarId, googleIdOf(event), { title }, ownZone()).catch(
+        googleFailed("Couldn't rename that Event in Google."),
+      );
+    },
+    /**
+     * Moves an Event to another Calendar, once confirmed. A Google Event leaves
+     * at once; one that arrives in Google shows when it is made. Resolves to
+     * the Event in its new place, or null when the move failed.
+     */
+    moveToCalendar: async (from: ExternalEvent | { id: string }, to: string): Promise<MovedEvent | null> => {
+      setError(null);
+      const source: EventSource =
+        "calendarId" in from
+          ? { kind: "google", calendarId: from.calendarId, googleEventId: googleIdOf(from) }
+          : { kind: "nexo", eventId: from.id };
+      if (source.kind === "google") {
+        setEvents((shown) => shown.filter((other) => other.id !== from.id));
+      }
+      try {
+        const moved = await moveEventToCalendar(source, to, ownZone(), true);
+        if (moved.kind === "google") {
+          setEvents((shown) => [...shown.filter((other) => other.id !== moved.event.id), moved.event]);
+        }
+        return moved;
+      } catch {
+        googleFailed("Couldn't move that Event. Check both calendars.")();
+        return null;
+      }
+    },
+    /** Deletes a Google Event the owner organises, once confirmed. */
+    deleteGoogleEvent: (event: ExternalEvent) => {
+      setError(null);
+      setEvents((shown) => shown.filter((other) => other.id !== event.id));
+      deleteOwnedGoogleEvent(event.calendarId, googleIdOf(event), true).catch(
+        googleFailed("Couldn't delete that Event in Google."),
+      );
+    },
     /** The outside Events of the Calendars shown, one copy of each. */
     events: shownOnce(events, isShown),
     error,

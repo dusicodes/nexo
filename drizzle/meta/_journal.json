@@ -50,6 +50,41 @@
       "when": 1796952753821,
       "tag": "0006_account_shown",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797346893575,
+      "tag": "0007_write_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797346991312,
+      "tag": "0008_google_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797347284373,
+      "tag": "0009_link_zone",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797623025639,
+      "tag": "0010_pushed_events_stay_in_google",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797623027115,
+      "tag": "0011_drop_google_links",
+      "breakpoints": true
     }
   ]
 }

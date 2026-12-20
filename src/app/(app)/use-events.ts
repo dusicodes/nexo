@@ -162,5 +162,12 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
     );
   };
 
-  return { events, error, undoable, add, rename, reschedule, remove, undo };
+  /** Shows an Event saved elsewhere, such as one moved into nexo's own Calendar. */
+  const adopt = (event: CalendarEvent) =>
+    setEvents((shown) => [...shown.filter((other) => other.id !== event.id), event]);
+
+  /** Stops showing an Event taken out of nexo elsewhere, such as one moved to Google. */
+  const forget = (id: string) => setEvents((shown) => shown.filter((event) => event.id !== id));
+
+  return { events, error, undoable, add, rename, reschedule, remove, undo, adopt, forget };
 }

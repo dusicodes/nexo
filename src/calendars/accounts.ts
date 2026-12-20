@@ -8,11 +8,12 @@ import { fromGoogle, overlaps } from "@/calendar/google-events";
 import type { OutsideEvent } from "@/calendar/ics";
 import { readAuthConfig } from "@/lib/auth-config";
 import * as google from "./google";
+import type { GoogleEvent } from "./google";
 
 /**
  * The Calendar accounts half of the Calendars module (only calendars.ts calls
  * it): connecting Google accounts, keeping a local copy of their calendars'
- * Events, and giving them up. Read-only: nothing here writes to Google.
+ * Events, and giving them up.
  */
 
 export type AccountCalendar = {
@@ -32,7 +33,29 @@ export type AccountCalendar = {
   failing: boolean;
   /** True when Google stopped taking the account's token: it has to be connected again. */
   reconnect: boolean;
+  /** True when the owner let nexo write Events to this account when they connected it. */
+  canWrite: boolean;
+  /** True when nexo may write Events to this Calendar: the account allows it and Google lets the owner edit it. */
+  writable: boolean;
+  /** True for the account's main calendar, the one named by its address. */
+  main: boolean;
 };
+
+/** Thrown when a Calendar cannot be written to: it is not there, read-only, or its account needs reconnecting. */
+export class NotWritableError extends Error {
+  constructor(calendarId: string) {
+    super(`nexo cannot write to the Calendar ${calendarId}.`);
+    this.name = "NotWritableError";
+  }
+}
+
+/** Thrown when Google refused or could not take a write; nothing was written. */
+export class GoogleWriteError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("Google did not take the change.", options);
+    this.name = "GoogleWriteError";
+  }
+}
 
 /** Why an account could not be connected. */
 export type ConnectFailure = Extract<ConnectOutcome, "not-allowed" | "failed">;
@@ -78,6 +101,9 @@ function toCalendar({ calendar, account }: { calendar: CalendarRow; account: Acc
     fetchedAt: account.fetchedAt?.toISOString() ?? null,
     failing: account.needsReconnect || accountFailing || calendar.failedAt !== null,
     reconnect: account.needsReconnect,
+    canWrite: account.canWrite,
+    writable: account.canWrite && calendar.editable,
+    main: calendar.googleId === account.email,
   };
 }
 
@@ -121,11 +147,21 @@ async function sync(account: AccountRow, bearer: string, listed: google.GoogleCa
   const rows: { id: string; googleId: string }[] = [];
   for (const calendar of listed) {
     const name = calendar.summaryOverride?.trim() || calendar.summary?.trim() || calendar.id;
+    const editable = calendar.accessRole === "owner" || calendar.accessRole === "writer";
     const [row] = await db
       .insert(accountCalendars)
-      .values({ accountId: account.id, googleId: calendar.id, name, colour: nearestColour(calendar.backgroundColor) })
-      // The colour and switch are the owner's from here on; only the name follows Google.
-      .onConflictDoUpdate({ target: [accountCalendars.accountId, accountCalendars.googleId], set: { name } })
+      .values({
+        accountId: account.id,
+        googleId: calendar.id,
+        name,
+        editable,
+        colour: nearestColour(calendar.backgroundColor),
+      })
+      // The colour and switch are the owner's from here on; only the name and what the owner may do follow Google.
+      .onConflictDoUpdate({
+        target: [accountCalendars.accountId, accountCalendars.googleId],
+        set: { name, editable },
+      })
       .returning();
     rows.push(row);
   }
@@ -136,9 +172,8 @@ async function sync(account: AccountRow, bearer: string, listed: google.GoogleCa
   await Promise.all(
     rows.map(async (row) => {
       try {
-        const events = (await google.listEvents(bearer, row.googleId, from, to))
-          .map(fromGoogle)
-          .filter((event) => event !== null);
+        const fetched = await google.listEvents(bearer, row.googleId, from, to);
+        const events = fetched.map(fromGoogle).filter((event) => event !== null);
         await db
           .update(accountCalendars)
           .set({ events: JSON.stringify(events), failedAt: null })
@@ -175,6 +210,34 @@ async function recording(account: AccountRow, run: () => Promise<void>): Promise
 
 const secret = () => readAuthConfig().secret;
 
+/** Records that Google stopped taking the account's token, unless the account was connected again meanwhile. */
+async function markRevoked(account: AccountRow): Promise<void> {
+  await getDb()
+    .update(calendarAccounts)
+    .set({ needsReconnect: true })
+    .where(and(eq(calendarAccounts.id, account.id), eq(calendarAccounts.refreshToken, account.refreshToken)));
+}
+
+/**
+ * What a write to one Calendar needs: Google's id for it and a fresh access
+ * token. Refuses a Calendar nexo may not write to. A token Google no longer
+ * takes marks the account to be connected again.
+ */
+export async function writer(calendarId: string): Promise<{ googleId: string; bearer: string }> {
+  const [row] = (await calendarRows()).filter(({ calendar }) => calendar.id === calendarId);
+  if (row === undefined || !row.account.canWrite || !row.calendar.editable || row.account.needsReconnect) {
+    throw new NotWritableError(calendarId);
+  }
+  try {
+    return { googleId: row.calendar.googleId, bearer: await google.accessToken(await openToken(row.account)) };
+  } catch (error) {
+    if (error instanceof google.GoogleAccessRevokedError) {
+      await markRevoked(row.account);
+    }
+    throw new GoogleWriteError({ cause: error });
+  }
+}
+
 /** The account's refresh token; one the app's secret can no longer open counts as revoked. */
 async function openToken(account: AccountRow): Promise<string> {
   try {
@@ -188,7 +251,7 @@ async function openToken(account: AccountRow): Promise<string> {
  * Connects the Google account behind an OAuth code, or connects it again, and
  * fetches its calendars. Nothing is saved unless the owner let nexo read them.
  */
-export async function connect(input: { code: string; redirectUri: string }): Promise<void> {
+export async function connect(input: { code: string; redirectUri: string }): Promise<{ canWrite: boolean }> {
   let granted: Awaited<ReturnType<typeof google.exchangeCode>>;
   let listed: google.GoogleCalendar[];
   try {
@@ -207,13 +270,19 @@ export async function connect(input: { code: string; redirectUri: string }): Pro
   }
 
   const refreshToken = await symmetricEncrypt({ key: secret(), data: granted.refreshToken });
+  // Google lets the owner untick writing on the consent screen; then the account is read-only.
+  const canWrite = granted.scopes.includes(google.WRITE_SCOPE);
   const [account] = await getDb()
     .insert(calendarAccounts)
-    .values({ email, refreshToken })
-    .onConflictDoUpdate({ target: calendarAccounts.email, set: { refreshToken, needsReconnect: false } })
+    .values({ email, refreshToken, canWrite })
+    .onConflictDoUpdate({
+      target: calendarAccounts.email,
+      set: { refreshToken, canWrite, needsReconnect: false },
+    })
     .returning();
   // With the list already in hand, a connected account always has Calendars to show and disconnect it by.
   await recording(account, () => sync(account, granted.accessToken, listed));
+  return { canWrite };
 }
 
 /** Refreshes under way, by account, so overlapping calls share one. */
@@ -252,6 +321,47 @@ export async function disconnect(accountId: string): Promise<boolean> {
     console.error(`Couldn't revoke access for Calendar account ${deleted.id}:`, error);
   }
   return true;
+}
+
+/** Thrown when an Event nexo may not change is asked to be changed. */
+export class NotEditableError extends Error {
+  constructor(id: string) {
+    super(`nexo may not change the Event ${id}.`);
+    this.name = "NotEditableError";
+  }
+}
+
+/**
+ * One cached Event of a Calendar, which must be one nexo may change. Throws
+ * NotEditableError for any other, or one that is not cached.
+ */
+export async function editableEvent(calendarId: string, googleEventId: string): Promise<OutsideEvent> {
+  const [row] = (await calendarRows()).filter(({ calendar }) => calendar.id === calendarId);
+  const event = row && (JSON.parse(row.calendar.events) as OutsideEvent[]).find((other) => other.id === googleEventId);
+  if (event === undefined || event.allDay || event.editable !== true) {
+    throw new NotEditableError(googleEventId);
+  }
+  return event;
+}
+
+/** Replaces one cached Event with what Google now says, adds it when it is new, or drops it (null). */
+export async function recordEvent(calendarId: string, googleEventId: string, now: GoogleEvent | null): Promise<void> {
+  const [row] = (await calendarRows()).filter(({ calendar }) => calendar.id === calendarId);
+  if (row === undefined) {
+    return;
+  }
+  const replacement = now === null ? null : fromGoogle(now);
+  const cached = JSON.parse(row.calendar.events) as OutsideEvent[];
+  const kept = cached.flatMap((event) =>
+    event.id !== googleEventId ? [event] : replacement === null ? [] : [replacement],
+  );
+  if (replacement !== null && !cached.some((event) => event.id === googleEventId)) {
+    kept.push(replacement);
+  }
+  await getDb()
+    .update(accountCalendars)
+    .set({ events: JSON.stringify(kept) })
+    .where(eq(accountCalendars.id, calendarId));
 }
 
 /** The cached Events of every account Calendar, on or off, within the range. */
