@@ -46,3 +46,10 @@ export async function clearCalendars() {
   await getDb().delete(calendarAccounts);
   await getDb().delete(settings);
 }
+
+/** Removes every Note, so a test starts with none. Test setup only. */
+export async function clearNotes() {
+  const { getDb } = await import("@/db/client");
+  const { notes } = await import("@/db/schema");
+  await getDb().delete(notes);
+}

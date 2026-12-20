@@ -1,0 +1,411 @@
+"use client";
+
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { isBlank } from "@/notes/blank";
+import { firstLine } from "@/notes/first-line";
+import { renameLinks } from "@/notes/links";
+import type { Backlink, NoteListing, NoteSnapshot, Renamed } from "@/notes/notes";
+import { cleanTitle, titleKey, type TitleClash } from "@/notes/titles";
+import { noteDrafts, onNoteSaved } from "./note-drafts";
+import {
+  deleteNote,
+  discardEmptyNote,
+  loadBacklinks,
+  loadNote,
+  loadNotes,
+  restoreNote,
+  undoRename,
+} from "./notes-actions";
+
+/** How long an "… · Undo" toast stays up. */
+const UNDO_MS = 5_000;
+
+/** The Note on the page, as it was opened; what is typed in it since is in `current`. */
+export type OpenNote = { id: string; title: string; body: string };
+
+/** What the owner just did, as the toast says it, and how to take it back. */
+type Undoable = { label: string; undo: () => Promise<void> };
+
+/** The Notes that link to a Note. */
+type LinkedFrom = { id: string; links: Backlink[] };
+
+const notKept = (title: string) =>
+  `Another Note is already called “${title}”, so that title wasn't kept.`;
+
+/**
+ * The list of Notes and the one that is open, for the Notes Focus. `first` is
+ * the Note to open with (one clicked in the Panel); otherwise the latest one.
+ */
+export function useNotes(first: string | null) {
+  const [notes, setNotes] = useState<NoteListing[] | null>(null);
+  const [open, setOpen] = useState<OpenNote | null>(null);
+  // Counts the times a Note was put on the page, each with an editor of its own.
+  const [opening, setOpening] = useState(0);
+  const [clash, setClash] = useState<TitleClash | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [undoable, setUndoable] = useState<Undoable | null>(null);
+  const [linkedFrom, setLinkedFrom] = useState<LinkedFrom | null>(null);
+  // Counts the times a title changed, after which other Notes may link here.
+  const [titlesSaved, setTitlesSaved] = useState(0);
+  // The open Note as last typed; a refused title goes back to the one it has.
+  const current = useRef<OpenNote | null>(null);
+  // Counts what was asked to be shown, so a Note that loads late never replaces a later choice.
+  const asked = useRef(0);
+
+  const show = (note: OpenNote | null) => {
+    asked.current += 1;
+    current.current = note;
+    setOpen(note);
+    setOpening((count) => count + 1);
+    setClash(null);
+  };
+
+  useEffect(() => {
+    let wanted = true;
+    const start = async () => {
+      const loaded = await loadNotes();
+      if (!wanted) {
+        return;
+      }
+      setNotes(loaded);
+      const id = first ?? loaded[0]?.id;
+      if (id === undefined) {
+        return;
+      }
+      const note = await fetchNote(id).catch(() => null);
+      if (!wanted || asked.current > 0) {
+        return;
+      }
+      if (note === null) {
+        setMessage("Couldn't open that Note.");
+        return;
+      }
+      current.current = note;
+      setOpen(note);
+    };
+    start().catch(() => wanted && setMessage("Couldn't load your Notes. Reload to try again."));
+    return () => {
+      wanted = false;
+      const left = current.current;
+      current.current = null;
+      if (left !== null) {
+        void leave(left);
+      }
+    };
+  }, [first]);
+
+  const openId = open?.id;
+  useEffect(() => {
+    if (openId === undefined) {
+      return;
+    }
+    let wanted = true;
+    loadBacklinks(openId).then(
+      (links) => wanted && setLinkedFrom({ id: openId, links }),
+      () => wanted && setMessage("Couldn't load the Notes that link here."),
+    );
+    return () => {
+      wanted = false;
+    };
+  }, [openId, titlesSaved]);
+
+  const reload = () =>
+    loadNotes().then(setNotes, () => setMessage("Couldn't load your Notes again."));
+
+  /** Opens the open Note anew, after its body or title changed on the server. */
+  const reopen = async (id: string) => {
+    if (current.current?.id !== id) {
+      return;
+    }
+    const ask = asked.current;
+    const note = await fetchNote(id).catch(() => null);
+    if (note !== null && asked.current === ask) {
+      show(note);
+    }
+  };
+
+  /** Takes a rename back; the open Note may be the renamed one, or one that links to it. */
+  const unrename = async (renamed: Renamed) => {
+    const changed = [renamed.id, ...renamed.linking.map((note) => note.id)];
+    const openId = current.current?.id;
+    if (openId !== undefined) {
+      await noteDrafts.settle(openId);
+    }
+    try {
+      await undoRename(renamed);
+    } catch {
+      setMessage(`Couldn't change the title back to “${renamed.from}”.`);
+      return;
+    }
+    if (openId !== undefined && changed.includes(openId)) {
+      await reopen(openId);
+    }
+    setTitlesSaved((count) => count + 1);
+    await reload();
+  };
+
+  const onRenamed = useEffectEvent((renamed: Renamed) => {
+    const { id, from, to, linking } = renamed;
+    // What is still unsaved elsewhere would bring the old title back.
+    for (const other of noteDrafts.ids()) {
+      const body = noteDrafts.unsaved(other)?.body;
+      if (body !== undefined && renameLinks(body, from, to) !== body) {
+        noteDrafts.write(other, { body: renameLinks(body, from, to) });
+      }
+    }
+    if (linking.some((note) => note.id === id)) {
+      void reopen(id);
+    }
+    const others = linking.length === 1 ? "1 Note now says" : `${linking.length} Notes now say`;
+    setUndoable({ label: `Renamed. ${others} “${to}”`, undo: () => unrename(renamed) });
+    void reload();
+  });
+
+  useEffect(
+    () =>
+      onNoteSaved((id, saved, changes) => {
+        if (changes.title !== undefined) {
+          setTitlesSaved((count) => count + 1);
+        }
+        if (saved.renamed !== null) {
+          onRenamed(saved.renamed);
+        }
+        if (saved.clash === null) {
+          return;
+        }
+        const refused = saved.clash;
+        const note = current.current;
+        if (note?.id === id) {
+          if (note.title !== refused.title) {
+            return; // Typed over since; the next save will tell.
+          }
+          current.current = { ...note, title: saved.title };
+          setClash(refused);
+        } else {
+          setMessage(notKept(refused.title));
+        }
+        setNotes(
+          (shown) =>
+            shown?.map((listed) => (listed.id === id ? { ...listed, title: saved.title } : listed)) ??
+            null,
+        );
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    if (undoable === null) {
+      return;
+    }
+    const timer = window.setTimeout(() => setUndoable(null), UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [undoable]);
+
+  /** Puts the open Note at the top of the list as last typed. */
+  const list = ({ id, title, body }: OpenNote) =>
+    setNotes((shown) => [
+      { id, title, firstLine: firstLine(body), editedAt: new Date().toISOString() },
+      ...(shown ?? []).filter((listed) => listed.id !== id),
+    ]);
+
+  const unlist = (id: string) =>
+    setNotes((shown) => shown?.filter((listed) => listed.id !== id) ?? null);
+
+  /** Lets go of the open Note: saves it, or throws it away if nothing is left in it. */
+  const close = () => {
+    const note = current.current;
+    if (note === null) {
+      return;
+    }
+    current.current = null;
+    void leave(note);
+    if (isBlank(note)) {
+      unlist(note.id);
+    }
+    if (clash !== null) {
+      setMessage(notKept(clash.title));
+    }
+  };
+
+  const openNote = async (id: string) => {
+    if (id === current.current?.id) {
+      return;
+    }
+    setMessage(null);
+    close();
+    show(null);
+    const ask = asked.current;
+    try {
+      const note = await fetchNote(id);
+      if (asked.current === ask) {
+        show(note);
+      }
+    } catch {
+      setMessage("Couldn't open that Note.");
+    }
+  };
+
+  const startNote = () => {
+    setMessage(null);
+    if (current.current !== null && isBlank(current.current)) {
+      return;
+    }
+    close();
+    show({ id: crypto.randomUUID(), title: "", body: "" });
+  };
+
+  /** Opens the Note a Link names. An Unresolved Link starts one with that title; true if so. */
+  const followLink = (linked: string): boolean => {
+    const found = notes?.find((note) => titleKey(note.title) === titleKey(linked));
+    if (found !== undefined) {
+      void openNote(found.id);
+      return false;
+    }
+    setMessage(null);
+    close();
+    const note = { id: crypto.randomUUID(), title: cleanTitle(linked), body: "" };
+    show(note);
+    noteDrafts.write(note.id, { title: note.title });
+    void noteDrafts.settle(note.id);
+    list(note);
+    return true;
+  };
+
+  const changeBody = (body: string) => {
+    if (current.current === null) {
+      return;
+    }
+    const note = { ...current.current, body };
+    current.current = note;
+    noteDrafts.write(note.id, { body });
+    list(note);
+  };
+
+  const changeTitle = (typed: string) => {
+    setClash(null);
+    const title = cleanTitle(typed);
+    if (current.current === null || title === current.current.title) {
+      return;
+    }
+    const note = { ...current.current, title };
+    current.current = note;
+    noteDrafts.write(note.id, { title });
+    list(note);
+  };
+
+  /** Saves the open Note without waiting for a pause, as when its title is done. */
+  const saveNow = () => {
+    if (current.current !== null) {
+      void noteDrafts.settle(current.current.id);
+    }
+  };
+
+  const deleteOpen = () => {
+    const note = current.current;
+    if (note === null) {
+      return;
+    }
+    setMessage(null);
+    const listed = notes?.find((shown) => shown.id === note.id);
+    const next = notes?.find((shown) => shown.id !== note.id);
+    unlist(note.id);
+    show(null);
+    if (next !== undefined) {
+      void openNote(next.id);
+    }
+    if (isBlank(note)) {
+      void leave(note);
+      return;
+    }
+    // Saved first, so undoing brings back everything typed.
+    const snapshot = noteDrafts.settle(note.id).then((saved) => {
+      if (!saved) {
+        throw new Error("The Note could not be saved before deleting it.");
+      }
+      return deleteNote(note.id);
+    });
+    const undo = { label: "Note deleted", undo: () => undelete(snapshot) };
+    setUndoable(undo);
+    snapshot.catch(() => {
+      setUndoable((shown) => (shown === undo ? null : shown));
+      setMessage("Couldn't delete that Note.");
+      if (listed !== undefined) {
+        setNotes((shown) =>
+          [...(shown ?? []), listed].sort((a, b) => b.editedAt.localeCompare(a.editedAt)),
+        );
+      }
+    });
+  };
+
+  const undelete = async (deleted: Promise<NoteSnapshot>) => {
+    let snapshot: NoteSnapshot;
+    try {
+      snapshot = await deleted;
+    } catch {
+      return; // It was never deleted, and the page already says so.
+    }
+    try {
+      const restored = await restoreNote(snapshot);
+      setMessage(null);
+      close();
+      show(restored);
+    } catch {
+      // The snapshot is all that is left of the Note, so it can be tried again.
+      setMessage("Couldn't bring that Note back. Try Undo again.");
+      const again = () => undelete(Promise.resolve(snapshot));
+      setUndoable({ label: "Note deleted", undo: again });
+      return;
+    }
+    await reload();
+  };
+
+  const undo = () => {
+    setUndoable(null);
+    void undoable?.undo();
+  };
+
+  return {
+    notes,
+    open,
+    opening,
+    clash,
+    message,
+    undoable,
+    backlinks: linkedFrom !== null && linkedFrom.id === open?.id ? linkedFrom.links : [],
+    openNote,
+    startNote,
+    followLink,
+    changeBody,
+    changeTitle,
+    saveNow,
+    deleteOpen,
+    undo,
+  };
+}
+
+/** A Note as last typed: text still waiting to be saved wins over what is stored. */
+async function fetchNote(id: string): Promise<OpenNote> {
+  try {
+    const { title, body } = await loadNote(id);
+    return { id, title, body, ...noteDrafts.unsaved(id) };
+  } catch (error) {
+    const unsaved = noteDrafts.unsaved(id);
+    if (unsaved === undefined) {
+      throw error;
+    }
+    // A new Note whose first save has not worked yet is only here.
+    return { id, title: "", body: "", ...unsaved };
+  }
+}
+
+/**
+ * Saves a Note the owner has left, and throws it away if nothing is left in it
+ * once that save is in. The server decides, so a title typed last still keeps it.
+ */
+async function leave({ id, body }: OpenNote): Promise<void> {
+  void noteDrafts.settle(id);
+  if (body.trim() === "") {
+    await noteDrafts.stored(id);
+    await discardEmptyNote(id).catch(() => {});
+  }
+}
