@@ -87,6 +87,17 @@ describe("palette contrast", () => {
     expect(contrast("#767676", "#ffffff")).toBeCloseTo(4.54, 2);
   });
 
+  it("keeps a Link to a Note readable on its wash, hovered too, in both themes", () => {
+    const washes = [...css.matchAll(/\[data-note-link\][^{]*\{[^}]*var\(--link\) (\d+)%/g)];
+    expect(washes).toHaveLength(2);
+    for (const selector of [":root", ".dark"]) {
+      const { link, background } = tokensOf(selector);
+      for (const [, share] of washes) {
+        expect(contrast(link, mix(link, background, Number(share) / 100))).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   for (const [theme, selector] of [
     ["light (Daybook paper)", ":root"],
     ["dark (Ink)", ".dark"],

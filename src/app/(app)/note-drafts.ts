@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { Drafts, type SaveState } from "@/notes/drafts";
+import type { NoteChanges } from "@/notes/notes";
 import { saveNote, type SavedNote } from "./notes-actions";
 
 /**
@@ -13,13 +14,13 @@ export const noteDrafts = new Drafts(
   async (id, changes) => {
     const saved = await saveNote(id, changes);
     for (const listener of savedListeners) {
-      listener(id, saved);
+      listener(id, saved, changes);
     }
   },
   { pause: 600, retry: 5000 },
 );
 
-type SavedListener = (id: string, saved: SavedNote) => void;
+type SavedListener = (id: string, saved: SavedNote, changes: NoteChanges) => void;
 
 const savedListeners = new Set<SavedListener>();
 

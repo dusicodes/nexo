@@ -30,8 +30,15 @@ export async function loadNote(id: string): Promise<notes.Note> {
   return notes.get(id);
 }
 
-/** What a save came to: the title the Note now has, and the one it was refused, if any. */
-export type SavedNote = { title: string; clash: TitleClash | null };
+/**
+ * What a save came to: the title the Note now has, the one it was refused, if
+ * any, and the rename to undo if Links to the Note were rewritten.
+ */
+export type SavedNote = {
+  title: string;
+  clash: TitleClash | null;
+  renamed: notes.Renamed | null;
+};
 
 /**
  * Saves what changed in a Note. A title another Note has is refused and comes
@@ -49,15 +56,31 @@ export async function saveNote(id: string, changes: notes.NoteChanges): Promise<
     throw new Error("A Note's title and body must be text.");
   }
   try {
-    const note = await notes.write(id, { title, body });
-    return { title: note?.title ?? "", clash: null };
+    const { note, renamed } = await notes.write(id, { title, body });
+    return { title: note?.title ?? "", clash: null, renamed };
   } catch (error) {
     if (error instanceof notes.TitleTakenError) {
-      const note = await notes.write(id, { body });
-      return { title: note?.title ?? "", clash: { title: error.title, free: error.free } };
+      const { note } = await notes.write(id, { body });
+      const clash = { title: error.title, free: error.free };
+      return { title: note?.title ?? "", clash, renamed: null };
     }
     throw error;
   }
+}
+
+/** Takes a rename back, with the Links it rewrote. */
+export async function undoRename(renamed: notes.Renamed): Promise<void> {
+  await requireSession();
+  if (typeof renamed !== "object" || renamed === null) {
+    throw new Error("Not a rename.");
+  }
+  await notes.undoRename(renamed);
+}
+
+export async function loadBacklinks(id: string): Promise<notes.Backlink[]> {
+  await requireSession();
+  checkId(id);
+  return notes.backlinks(id);
 }
 
 export async function deleteNote(id: string): Promise<notes.NoteSnapshot> {

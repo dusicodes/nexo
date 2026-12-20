@@ -294,6 +294,18 @@ html[data-welcome-seen] .welcome-overlay {
   text-decoration: line-through;
   text-decoration-color: var(--mark);
 }
+.note-body [data-note-link] {
+  border-radius: 6px;
+  padding: 1px 6px;
+  background: color-mix(in srgb, var(--link) 12%, transparent);
+  color: var(--link);
+  cursor: pointer;
+}
+.note-body [data-note-link]:hover { background: color-mix(in srgb, var(--link) 22%, transparent); }
+.note-body [data-note-link].ProseMirror-selectednode { outline: 2px solid var(--ring); }
+.note-body [data-note-link][data-unresolved] { background: none; color: var(--muted-foreground); outline: 1px dashed var(--mark); outline-offset: -1px; }
+.note-body [data-note-link][data-unresolved]:hover { color: var(--foreground); }
+.note-body [data-note-link][data-unresolved].ProseMirror-selectednode { outline: 2px solid var(--ring); outline-offset: 0; }
 .note-body p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;

@@ -128,6 +128,20 @@ describe("what the owner has typed but not yet saved", () => {
     expect(saved).toEqual([["a", { title: "Meeting", body: "with Dad" }]]);
   });
 
+  it("keeps a title back until the owner is done with it", async () => {
+    drafts.write("a", { body: "one" });
+    await vi.advanceTimersByTimeAsync(650);
+    drafts.write("a", { title: "Mee" });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(saved).toEqual([["a", { body: "one" }]]);
+    expect(drafts.anyUnsaved()).toBe(true);
+
+    drafts.write("a", { title: "Meeting" });
+    void drafts.settle("a");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(saved[1]).toEqual(["a", { title: "Meeting" }]);
+  });
+
   it("saves again only what changed during a save", async () => {
     drafts.write("a", { title: "Meeting", body: "one" });
     await vi.advanceTimersByTimeAsync(650);

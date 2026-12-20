@@ -3,16 +3,17 @@ import { MarkdownManager } from "@tiptap/markdown";
 import { Node } from "@tiptap/pm/model";
 import { Marked, type Tokens } from "marked";
 import { noteExtensions } from "./extensions";
+import { LINK } from "./titles";
 
 /**
  * Between a Note's stored Markdown (ADR-0004) and the document its editor
  * shows. Within the subset in extensions.ts, Markdown comes back as it was;
- * anything outside it (a table, an image, a `[[Link]]`) is plain text in the
+ * anything outside it (a table, an image, `[[Title|text]]`) is plain text in the
  * editor and is written back as the same characters.
  *
  * Reading is Tiptap's own, limited to the subset. Writing is ours: Tiptap's
- * writer escapes every `[`, `*`, `_` and `&` in text, which would store
- * `\[\[Title\]\]` for a Link, and offers no way to change that.
+ * writer escapes every `[`, `*`, `_` and `&` in text, and offers no way to
+ * change that.
  */
 
 // A marked tokenizer returns false to leave the work to marked itself, and
@@ -43,7 +44,7 @@ const marked = new Marked({
     lheading: notInSubset,
     heading: (src) => (/^ {0,3}#{1,2}(?:\s|$)/.test(src) ? standard : undefined),
     link(src) {
-      const image = /^!\[[^\]]*\]\([^)]*\)/.exec(src);
+      const image = /^!(\[[^\]]*\]\([^)]*\)|\[\[[^[\]\n]+\]\])/.exec(src);
       if (image !== null) {
         // marked takes any inline token here; its types only allow a link or an image.
         return asText(image[0]) as Tokens.Generic as Tokens.Link;
@@ -71,7 +72,17 @@ const schema = getSchema(noteExtensions);
 /** Reads a Note's Markdown into an editor document. */
 export function parseMarkdown(markdown: string): JSONContent {
   const read = reader.parse(markdown.replace(/\r\n?/g, "\n"));
-  return read.content?.length ? read : { type: "doc", content: [{ type: "paragraph" }] };
+  return read.content?.length ? withReadLinks(read) : { type: "doc", content: [{ type: "paragraph" }] };
+}
+
+/** Makes the Links read as text (extensions.ts) into Links, with the marks they were given. */
+function withReadLinks(node: JSONContent): JSONContent {
+  if (node.marks?.some((mark) => mark.type === "noteLink")) {
+    const marks = node.marks.filter((mark) => mark.type !== "noteLink");
+    const link = { type: "noteLink", attrs: { title: node.text } };
+    return marks.length === 0 ? link : { ...link, marks };
+  }
+  return node.content === undefined ? node : { ...node, content: node.content.map(withReadLinks) };
 }
 
 /** Writes an editor document as the Markdown to store. */
@@ -131,7 +142,10 @@ function writeItems(list: JSONContent, marker: (item: JSONContent, index: number
  * more than the marks, of the pieces of text Markdown cannot mark.
  */
 function writeTextBlock(original: JSONContent): string {
-  const block = { ...original, content: original.content?.map(withWebLinks) };
+  const block = {
+    ...original,
+    content: original.content?.flatMap(withNoteLinks).map(withWebLinks),
+  };
   const content = block.content?.flatMap(withBareSpaces) ?? [];
   const attempts = [
     block,
@@ -258,6 +272,9 @@ function writeLeaf(node: JSONContent, escape: (text: string) => string): string 
   if (node.type === "hardBreak") {
     return "  \n";
   }
+  if (node.type === "noteLink") {
+    return `[[${node.attrs?.title}]]`;
+  }
   const text = node.text ?? "";
   if (!node.marks?.some((mark) => mark.type === "code")) {
     return escape(text);
@@ -276,6 +293,21 @@ function isBareAddress({ text, marks }: JSONContent): boolean {
   return marks?.length === 1 && marks[0].type === "link" && marks[0].attrs?.href === text;
 }
 
+/** Turns `[[Title]]` left in text, as by typing inside brackets, into the Link it reads back as. */
+function withNoteLinks(node: JSONContent): JSONContent[] {
+  if (node.text === undefined || node.marks?.some((mark) => mark.type === "code")) {
+    return [node];
+  }
+  return node.text
+    .split(new RegExp(`(?<!!)${LINK}`))
+    .map((text, index): JSONContent =>
+      index % 2 === 1
+        ? { type: "noteLink", attrs: { title: text.trim() }, marks: node.marks }
+        : { ...node, text },
+    )
+    .filter((part) => part.type === "noteLink" || part.text !== "");
+}
+
 /**
  * Makes links readable again from Markdown: brackets and spaces in an address
  * would end one early, and one that is not to the web is left as its text.
@@ -286,7 +318,12 @@ function withWebLinks(node: JSONContent): JSONContent {
   return {
     ...node,
     marks: node.marks
-      ?.filter((mark) => mark.type !== "link" || /^https?:/i.test(String(mark.attrs?.href)))
+      ?.filter(
+        (mark) =>
+          mark.type !== "link" ||
+          // Nor can a Link to a Note sit inside a link to the web.
+          (node.type !== "noteLink" && /^https?:/i.test(String(mark.attrs?.href))),
+      )
       .map((mark) =>
         mark.type === "link" && mark.attrs?.href !== node.text
           ? { ...mark, attrs: { ...mark.attrs, href: encode(String(mark.attrs?.href)) } }
@@ -300,10 +337,10 @@ const longestRun = (text: string) =>
 
 const plain = (text: string) => text;
 
-/** Escapes what could be read as bold, italic, code or a web link; `[[Links]]` stay as they are. */
+/** Escapes what could be read as bold, italic, code or a link; `[[Title|text]]` stays as it is. */
 const escapeInline = (text: string) =>
   text
-    .split(/(\[\[[^[\]]+\]\])/)
+    .split(/(\[\[[^[\]]+\|[^[\]]*\]\])/)
     .map((part) => (part.startsWith("[[") ? part : part.replace(/[\\`*_[\]]/g, "\\$&")))
     .join("");
 

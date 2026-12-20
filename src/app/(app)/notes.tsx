@@ -3,8 +3,8 @@
 import { useRef, useState } from "react";
 import { cn } from "cn";
 import { editedLabel } from "@/notes/edited";
-import type { NoteListing } from "@/notes/notes";
-import { cleanTitle, type TitleClash } from "@/notes/titles";
+import type { Backlink, NoteListing } from "@/notes/notes";
+import { cleanTitle, titleKey, type TitleClash } from "@/notes/titles";
 import type { LocalDate } from "@/tasks/local-date";
 import { useLocalDate } from "./clock";
 import { useSaveState } from "./note-drafts";
@@ -26,6 +26,7 @@ export function Notes({ item }: { item: string | null }) {
   const {
     notes,
     open,
+    opening,
     clash,
     message,
     undoable,
@@ -35,13 +36,17 @@ export function Notes({ item }: { item: string | null }) {
     changeTitle,
     saveNow,
     deleteOpen,
-    undoDelete,
+    undo,
+    backlinks,
+    followLink,
   } = useNotes(item);
   const [listShown, setListShown] = useState(true);
   // Narrow screens only: whether the Note has taken the list's place.
   const [reading, setReading] = useState(item !== null);
   // The Note just started here, whose editor takes the caret.
   const [started, setStarted] = useState(false);
+
+  const titles = (notes ?? []).flatMap((note) => (note.title === "" ? [] : [note.title]));
 
   const choose = (id: string) => {
     setStarted(false);
@@ -121,7 +126,7 @@ export function Notes({ item }: { item: string | null }) {
             </div>
             {open !== null && day !== null && (
               <OpenNoteView
-                key={open.id}
+                key={opening}
                 note={open}
                 editedAt={notes?.find((note) => note.id === open.id)?.editedAt ?? null}
                 day={day}
@@ -130,6 +135,10 @@ export function Notes({ item }: { item: string | null }) {
                 onTitle={changeTitle}
                 onTitleDone={saveNow}
                 onBody={changeBody}
+                titles={titles}
+                backlinks={backlinks}
+                onOpen={choose}
+                onFollow={(title) => setStarted(followLink(title))}
               />
             )}
             {open === null && notes?.length === 0 && (
@@ -150,10 +159,11 @@ export function Notes({ item }: { item: string | null }) {
         <footer className="mt-auto flex flex-wrap justify-center gap-x-[22px] gap-y-1 pt-16 text-xs text-faint">
           <span>/ : headings, lists and more</span>
           <span>[] : checkbox</span>
+          <span>[[ or @ : link to a Note</span>
         </footer>
       </div>
 
-      <UndoToast label="Note deleted" shown={undoable} onUndo={() => void undoDelete()} />
+      <UndoToast label={undoable?.label ?? ""} shown={undoable !== null} onUndo={undo} />
     </main>
   );
 }
@@ -203,7 +213,7 @@ function NoteList({
 }
 
 /** What a list calls a Note: its title, or its first line while it is untitled. */
-export function listedName(note: NoteListing) {
+export function listedName(note: Pick<NoteListing, "title" | "firstLine">) {
   return (
     note.title ||
     note.firstLine || <span className="font-serif text-muted-foreground italic">New Note</span>
@@ -219,6 +229,10 @@ function OpenNoteView({
   onTitle,
   onTitleDone,
   onBody,
+  titles,
+  backlinks,
+  onOpen,
+  onFollow,
 }: {
   note: OpenNote;
   /** Null for a Note nothing has been written in yet. */
@@ -230,6 +244,11 @@ function OpenNoteView({
   /** The owner has finished with the title, so it need not wait to be saved. */
   onTitleDone: () => void;
   onBody: (body: string) => void;
+  /** The titles Notes have, the latest first. */
+  titles: string[];
+  backlinks: Backlink[];
+  onOpen: (id: string) => void;
+  onFollow: (title: string) => void;
 }) {
   const [title, setTitle] = useState(note.title);
   const page = useRef<HTMLDivElement>(null);
@@ -283,9 +302,44 @@ function OpenNoteView({
         )}
       </p>
       <div className="mt-5">
-        <NoteEditor body={note.body} autoFocus={autoFocus} onChange={onBody} />
+        <NoteEditor
+          body={note.body}
+          autoFocus={autoFocus}
+          titles={titles}
+          linkable={titles.filter((other) => titleKey(other) !== titleKey(title))}
+          onChange={onBody}
+          onFollow={onFollow}
+        />
       </div>
+      {backlinks.length > 0 && <Backlinks links={backlinks} onOpen={onOpen} />}
     </div>
+  );
+}
+
+/** The other Notes that link to this one, each with the line its Link is in. */
+function Backlinks({ links, onOpen }: { links: Backlink[]; onOpen: (id: string) => void }) {
+  return (
+    <section aria-labelledby="linked-from" className="mt-11">
+      <h2 id="linked-from" className="mb-1 font-serif text-base text-muted-foreground italic">
+        Linked from
+      </h2>
+      <ul className="-mx-2.5 flex flex-col gap-0.5">
+        {links.map((link) => (
+          <li key={link.id}>
+            <button
+              type="button"
+              className="block w-full rounded-[10px] px-2.5 py-1.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+              onClick={() => onOpen(link.id)}
+            >
+              <span className="block truncate text-[15px]">{listedName(link)}</span>
+              {link.line !== (link.title || link.firstLine) && (
+                <span className="block text-[13px] text-muted-foreground">{link.line}</span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

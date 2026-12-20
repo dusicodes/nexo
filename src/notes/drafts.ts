@@ -12,7 +12,9 @@ type Draft = {
 
 /**
  * What the owner has typed in Notes but is not stored yet, titles and bodies
- * alike. It saves each Note after a pause in typing, one save at a time, and keeps the text and tries
+ * alike. It saves each Note after a pause in typing its body, one save at a
+ * time. A title waits until the owner is done with it (`settle`), because a
+ * new title is a rename, which rewrites Links: half a title must not. It keeps the text and tries
  * again when a save fails, so nothing typed is lost while the page is open.
  */
 export class Drafts {
@@ -24,7 +26,7 @@ export class Drafts {
     private readonly wait: { pause: number; retry: number },
   ) {}
 
-  /** Takes a Note's new title or body, to save once typing pauses. */
+  /** Takes a Note's new title or body; a body is saved once typing pauses. */
   write(id: string, changes: NoteChanges): void {
     const draft = this.drafts.get(id);
     if (draft === undefined) {
@@ -33,12 +35,19 @@ export class Drafts {
     } else {
       draft.changes = { ...draft.changes, ...changes };
     }
-    this.schedule(id, this.wait.pause);
+    if (changes.body !== undefined) {
+      this.schedule(id, this.wait.pause);
+    }
   }
 
   /** What is still to be saved in a Note, or undefined when what is stored is current. */
   unsaved(id: string): NoteChanges | undefined {
     return this.drafts.get(id)?.changes;
+  }
+
+  /** The ids of the Notes with something still to be saved. */
+  ids(): string[] {
+    return [...this.drafts.keys()];
   }
 
   anyUnsaved(): boolean {
@@ -171,7 +180,7 @@ export class Drafts {
     }
     if (failed) {
       this.schedule(id, this.wait.retry);
-    } else if (draft.timer === null) {
+    } else if (draft.timer === null && draft.changes.body !== undefined) {
       this.schedule(id, this.wait.pause);
     }
   }

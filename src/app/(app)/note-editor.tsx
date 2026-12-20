@@ -1,11 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Placeholder } from "@tiptap/extensions";
+import { NodeSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { noteExtensions } from "@/notes/extensions";
 import { parseMarkdown, writeMarkdown } from "@/notes/markdown";
-import { applyBlock, blockMenuAt, BlockMenuList, blocksFor, type BlockMenu } from "./block-menu";
+import { EditorMenuList, menuAt, type EditorMenu } from "./editor-menu";
+import { unresolvedLinks } from "./unresolved-links";
 
 /**
  * A Note's body, always shown as it reads rather than as Markdown, and handed
@@ -15,21 +17,38 @@ import { applyBlock, blockMenuAt, BlockMenuList, blocksFor, type BlockMenu } fro
 export function NoteEditor({
   body,
   autoFocus,
+  titles,
+  linkable,
   onChange,
+  onFollow,
 }: {
   body: string;
   autoFocus: boolean;
+  /** Every title a Note has: a Link to any other is an Unresolved Link. */
+  titles: string[];
+  /** The titles to offer for a new Link, the latest first. */
+  linkable: string[];
   onChange: (body: string) => void;
+  /** The owner clicked a Link with this title. */
+  onFollow: (title: string) => void;
 }) {
   const [opened] = useState(() => parseMarkdown(body));
   // What the editor last said. Opening a Note must not count as changing it,
   // even where it would be written a little differently than it is stored.
   const written = useRef<string | null>(null);
-  const [menu, setMenu] = useState<BlockMenu | null>(null);
+  const [menu, setMenu] = useState<EditorMenu | null>(null);
   const [chosen, setChosen] = useState(0);
 
+  const [unresolved] = useState(unresolvedLinks);
+  // Where a menu was closed with Escape; it stays closed until that place is left.
+  const dismissed = useRef<number | null>(null);
+
   const editor = useEditor({
-    extensions: [...noteExtensions, Placeholder.configure({ placeholder: "Start writing…" })],
+    extensions: [
+      ...noteExtensions,
+      unresolved.extension,
+      Placeholder.configure({ placeholder: "Start writing…" }),
+    ],
     content: opened,
     autofocus: autoFocus ? "end" : false,
     immediatelyRender: false,
@@ -40,6 +59,26 @@ export function NoteEditor({
         "aria-multiline": "true",
         "aria-label": "Note body",
       },
+      handleClickOn: (_view, _pos, node) => {
+        if (node.type.name !== "noteLink") {
+          return false;
+        }
+        onFollow(node.attrs.title);
+        return true;
+      },
+      // A Link reached with the arrow keys is followed with Enter.
+      handleKeyDown: ({ state }, event) => {
+        const { selection } = state;
+        if (
+          event.key !== "Enter" ||
+          !(selection instanceof NodeSelection) ||
+          selection.node.type.name !== "noteLink"
+        ) {
+          return false;
+        }
+        onFollow(selection.node.attrs.title);
+        return true;
+      },
     },
     onUpdate: ({ editor }) => {
       const markdown = writeMarkdown(editor.getJSON());
@@ -49,14 +88,25 @@ export function NoteEditor({
       }
     },
     onTransaction: ({ editor }) => {
-      const next = blockMenuAt(editor);
-      setMenu(next !== null && blocksFor(next).length > 0 ? next : null);
+      const next = menuAt(editor, linkable);
+      if (next?.from !== dismissed.current) {
+        dismissed.current = null;
+        setMenu(next);
+      }
     },
     onBlur: () => setMenu(null),
   });
 
-  // The first choice again whenever the word after the slash changes.
-  const query = menu?.query ?? null;
+  // As one text, so typing in a Note, which makes the list anew, draws nothing again.
+  const titleLines = titles.join("\n");
+  useEffect(() => {
+    if (editor !== null) {
+      unresolved.setTitles(editor, titleLines.split("\n"));
+    }
+  }, [editor, unresolved, titleLines]);
+
+  // The first choice again whenever what was typed changes.
+  const query = menu === null ? null : `${menu.from} ${menu.query}`;
   const [lastQuery, setLastQuery] = useState(query);
   if (query !== lastQuery) {
     setLastQuery(query);
@@ -66,7 +116,7 @@ export function NoteEditor({
   const choose = (index: number) => {
     if (editor !== null && menu !== null) {
       setMenu(null);
-      applyBlock(editor, menu, index);
+      menu.choices[index]?.apply(editor);
     }
   };
 
@@ -75,12 +125,13 @@ export function NoteEditor({
     if (menu === null || event.nativeEvent.isComposing) {
       return;
     }
-    const count = blocksFor(menu).length;
+    const count = menu.choices.length;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       setChosen((chosen + (event.key === "ArrowDown" ? 1 : count - 1)) % count);
     } else if (event.key === "Enter" || event.key === "Tab") {
       choose(chosen);
     } else if (event.key === "Escape") {
+      dismissed.current = menu.from;
       setMenu(null);
     } else {
       return;
@@ -92,7 +143,7 @@ export function NoteEditor({
   return (
     <div onKeyDownCapture={onKeyDownCapture}>
       <EditorContent editor={editor} />
-      {menu !== null && <BlockMenuList menu={menu} chosen={chosen} onChoose={choose} />}
+      {menu !== null && <EditorMenuList menu={menu} chosen={chosen} onChoose={choose} />}
     </div>
   );
 }

@@ -45,6 +45,7 @@ describe("a Note's Markdown", () => {
     ["a Link to a Note", "Part of [[Distributed systems]]."],
     ["Links with marks in their titles", "[[a_b_c]] and [[2 * 3]]"],
     ["a Link in bold", "**see [[A]]**"],
+    ["Links side by side", "[[A]][[A]][[B]]"],
     ["a deeper heading", "### Deep"],
     ["a table", "| a | b |\n| - | - |\n| 1 | 2 |"],
     ["inline HTML", "a <b>c</b> &amp; d"],
@@ -57,8 +58,19 @@ describe("a Note's Markdown", () => {
     ["a link that is not to the web", "[x](notes/a.md)"],
     ["loose stars, underscores and angle brackets", "2 * 3 * 4, a_b_c, a < b > c & d"],
     ["a Windows path", "C:\\dir\\new"],
+    ["an alias", "see [[A|that one]] *now*"],
+    ["an embedded Note", "![[A]]"],
   ])("keeps %s as the text it is", (_, markdown) => {
     expect(roundTrip(markdown)).toBe(markdown);
+  });
+
+  it("reads a Link as one piece, and writes one typed by hand the same way", () => {
+    const { content } = parseMarkdown("to [[A *b* c]]").content![0];
+    expect(content).toEqual([
+      { type: "text", text: "to " },
+      { type: "noteLink", attrs: { title: "A *b* c" } },
+    ]);
+    expect(writeMarkdown(typed("2 * [[A]] * 3"))).toBe("2 * [[A]] * 3");
   });
 
   it.each(["mailto:me@a.b", "/page", "page.html"])(
@@ -103,7 +115,7 @@ describe("a Note's Markdown", () => {
     "*hi*",
     "**hi**",
     "`hi`",
-    "[[A]] and *b*",
+    "[A] and *b*",
     "a\\*b",
     "```",
     "---",

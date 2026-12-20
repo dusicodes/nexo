@@ -146,6 +146,86 @@ describe("Notes", () => {
     expect((await notes.list(1)).map((note) => note.id)).toEqual([A]);
   });
 
+  it("rewrites the Links to a Note when it is renamed, without calling that an edit", async () => {
+    await notes.write(A, { title: "Atlas", body: "I am [[Atlas]]" });
+    later();
+    await notes.write(B, { title: "Plans", body: "See [[atlas]], not `[[Atlas]]`" });
+    later();
+    await notes.write(C, { body: "[[Plans]]" });
+    const before = await notes.list();
+    later();
+
+    const { renamed } = await notes.write(A, { title: "Map" });
+
+    expect((await notes.get(A)).body).toBe("I am [[Map]]");
+    expect((await notes.get(B)).body).toBe("See [[Map]], not `[[Atlas]]`");
+    expect((await notes.get(C)).body).toBe("[[Plans]]");
+    expect(renamed).toMatchObject({ id: A, from: "Atlas", to: "Map" });
+    expect(renamed?.linking.map((note) => note.id).sort()).toEqual([A, B]);
+    const order = (listed: typeof before) => listed.filter((note) => note.id !== A);
+    expect(order(await notes.list()).map((note) => note.editedAt)).toEqual(
+      order(before).map((note) => note.editedAt),
+    );
+  });
+
+  it("leaves Links alone when a Note gets its first title, loses it, or is refused one", async () => {
+    await notes.write(A, { title: "Atlas" });
+    await notes.write(B, { body: "[[Atlas]] [[Map]]" });
+    await notes.write(C, { title: "Plans" });
+
+    await expect(notes.write(A, { title: "plans" })).rejects.toThrow(notes.TitleTakenError);
+    expect((await notes.write(A, { title: "" })).renamed).toBeNull();
+    expect((await notes.write(A, { title: "Map" })).renamed).toBeNull();
+    expect((await notes.get(B)).body).toBe("[[Atlas]] [[Map]]");
+  });
+
+  it("undoes a rename, keeping what was written since", async () => {
+    await notes.write(A, { title: "Atlas" });
+    await notes.write(B, { body: "[[Atlas]], and [[Map]] was here before" });
+    await notes.write(C, { body: "[[Atlas]]" });
+    const { renamed } = await notes.write(A, { title: "Map" });
+    await notes.write(C, { body: "[[Map]] and more" });
+
+    await notes.undoRename(renamed!);
+
+    expect((await notes.get(A)).title).toBe("Atlas");
+    expect((await notes.get(B)).body).toBe("[[Atlas]], and [[Map]] was here before");
+    expect((await notes.get(C)).body).toBe("[[Atlas]] and more");
+  });
+
+  it("does not undo a rename once another Note has the old title", async () => {
+    await notes.write(A, { title: "Atlas" });
+    await notes.write(B, { body: "[[Atlas]]" });
+    const { renamed } = await notes.write(A, { title: "Map" });
+    await notes.write(C, { title: "ATLAS" });
+
+    await expect(notes.undoRename(renamed!)).rejects.toThrow(notes.TitleTakenError);
+    expect((await notes.get(B)).body).toBe("[[Map]]");
+  });
+
+  it("lists the Notes that link to one, with the line the Link is in", async () => {
+    await notes.write(A, { title: "Atlas", body: "myself: [[Atlas]]" });
+    await notes.write(B, { title: "Plans", body: "# Week\n\n- [ ] read **[[atlas]]** again" });
+    later();
+    await notes.write(C, { body: "[[Atlas]] first" });
+
+    expect(await notes.backlinks(A)).toEqual([
+      { id: C, title: "", firstLine: "Atlas first", line: "Atlas first" },
+      { id: B, title: "Plans", firstLine: "Week", line: "read atlas again" },
+    ]);
+    expect(await notes.backlinks(C)).toEqual([]);
+  });
+
+  it("leaves the Links to a deleted Note, which point at the next one with its title", async () => {
+    await notes.write(A, { title: "Atlas" });
+    await notes.write(B, { body: "[[Atlas]]" });
+    await notes.delete(A);
+    expect((await notes.get(B)).body).toBe("[[Atlas]]");
+
+    await notes.write(C, { title: "atlas" });
+    expect((await notes.backlinks(C)).map((note) => note.id)).toEqual([B]);
+  });
+
   it("says when there is no such Note", async () => {
     await expect(notes.get(A)).rejects.toBeInstanceOf(notes.NoteNotFoundError);
     await expect(notes.delete(A)).rejects.toBeInstanceOf(notes.NoteNotFoundError);
