@@ -21,19 +21,32 @@ export function addDays(day: LocalDate, days: number): LocalDate {
   return moved.toISOString().slice(0, 10);
 }
 
-/** The Monday on or before `day`: weeks run Monday to Sunday. */
-export function startOfWeek(day: LocalDate): LocalDate {
+/** The day a week starts on, one of the user's Settings (GLOSSARY.md). */
+export type WeekStart = "monday" | "sunday";
+
+export const WEEK_STARTS: readonly WeekStart[] = ["monday", "sunday"];
+
+/** Weeks start on Monday unless the user chose Sunday. */
+export const DEFAULT_WEEK_START: WeekStart = "monday";
+
+/** The first day of the week that holds `day`, a Monday unless weeks start on Sunday. */
+export function startOfWeek(day: LocalDate, weekStart: WeekStart = DEFAULT_WEEK_START): LocalDate {
   const weekday = utc(day).getUTCDay(); // 0 is Sunday
-  return addDays(day, -((weekday + 6) % 7));
+  const first = weekStart === "sunday" ? 0 : 1;
+  return addDays(day, -((weekday - first + 7) % 7));
 }
 
 /** The days the view shows around `anchor`: its whole week, or just the day. */
-export function shownDays(view: CalendarView, anchor: LocalDate): LocalDate[] {
+export function shownDays(
+  view: CalendarView,
+  anchor: LocalDate,
+  weekStart: WeekStart = DEFAULT_WEEK_START,
+): LocalDate[] {
   if (view === "day") {
     return [anchor];
   }
-  const monday = startOfWeek(anchor);
-  return Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+  const first = startOfWeek(anchor, weekStart);
+  return Array.from({ length: 7 }, (_, index) => addDays(first, index));
 }
 
 /** Where the previous (-1) or next (1) step of the view lands. */

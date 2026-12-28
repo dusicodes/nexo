@@ -16,6 +16,7 @@ import { readPlannedTime, writePlannedTime, type PlannedTime } from "@/tasks/pla
 import type { ChecklistItemRef, TaskSnapshot, TodayTask } from "@/tasks/tasks";
 import { currentLocalDate, useLocalDate } from "./clock";
 import { DetailsText } from "./details-text";
+import { useSettingsKeys } from "./settings-sheet";
 import { UndoToast } from "./undo-toast";
 import {
   addTask,
@@ -61,6 +62,7 @@ type Undoable = { snapshot: Promise<TaskSnapshot> };
 
 export function Today() {
   const localDate = useLocalDate();
+  const settingsKeys = useSettingsKeys();
   const [shown, setShown] = useState<ShownDay | null>(null);
   const [reloads, setReloads] = useState(0);
   const [draft, setDraft] = useState("");
@@ -439,6 +441,7 @@ export function Today() {
         <span>Enter: new Task</span>
         <span>Shift+Enter: Details</span>
         <span>[] : Checklist item</span>
+        <span>{`${settingsKeys}: Settings`}</span>
       </footer>
 
       <UndoToast

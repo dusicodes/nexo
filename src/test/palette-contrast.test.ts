@@ -88,7 +88,7 @@ describe("palette contrast", () => {
   });
 
   for (const [theme, selector] of [
-    ["light (Daybook paper)", ":root"],
+    ["light (Daybook paper)", ":root,\n.light"],
     ["dark (Ink)", ".dark"],
   ] as const) {
     it(`keeps every text colour at 4.5:1 or more on its surface in the ${theme} theme`, () => {

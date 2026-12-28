@@ -3,7 +3,6 @@ import {
   BEFORE_PAINT_SCRIPT,
   THEME_STORAGE_KEY,
   WELCOME_SEEN_KEY,
-  otherTheme,
   resolveTheme,
 } from "@/lib/theme";
 
@@ -19,13 +18,6 @@ describe("resolveTheme", () => {
 
   it("falls back to dark for an unknown stored value", () => {
     expect(resolveTheme("sepia")).toBe("dark");
-  });
-});
-
-describe("otherTheme", () => {
-  it("toggles between dark and light", () => {
-    expect(otherTheme("dark")).toBe("light");
-    expect(otherTheme("light")).toBe("dark");
   });
 });
 

@@ -44,6 +44,8 @@ import { UndoToast } from "./undo-toast";
 import { ownZone, useCalendars } from "./use-calendars";
 import { useEvents } from "./use-events";
 import { useCalendarTasks } from "./use-tasks";
+import { useSettings } from "./use-settings";
+import { useSettingsKeys } from "./settings-sheet";
 
 /** Height of one hour in the grid. */
 const HOUR_PX = 44;
@@ -64,12 +66,16 @@ const format = (day: LocalDate, options: Intl.DateTimeFormatOptions) =>
 export function Calendar() {
   const today = useLocalDate();
   const now = useMinuteOfDay();
+  const settingsKeys = useSettingsKeys();
+  // Null until the Settings load, so a week never shows from the wrong day first.
+  const weekStart = useSettings().settings?.weekStart ?? null;
   const [view, setView] = useState<CalendarView>("week");
   // The day the view is built around; null follows today, even past midnight.
   const [anchor, setAnchor] = useState<LocalDate | null>(null);
   const hourScroller = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
-  const days = today === null ? null : shownDays(view, anchor ?? today);
+  const days =
+    today === null || weekStart === null ? null : shownDays(view, anchor ?? today, weekStart);
   const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const calendars = useCalendars(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const nexoShown = calendars.isShown(NEXO_CALENDAR_ID);
@@ -550,6 +556,7 @@ export function Calendar() {
         <span>Drag a Task into the hours: give it a time</span>
         <span>Double-click or Enter: rename</span>
         <span>Delete or Backspace: remove</span>
+        <span>{`${settingsKeys}: Settings`}</span>
       </footer>
 
       <UndoToast
