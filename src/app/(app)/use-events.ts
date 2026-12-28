@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { CalendarEvent, EventSnapshot, EventTimes } from "@/events/events";
+import type { Repeat } from "@/calendar/repeat";
+import type { CalendarEvent, EventSnapshot, EventTimes, Scope } from "@/events/events";
 import type { LocalDate } from "@/tasks/local-date";
 import {
   addEvent,
@@ -10,6 +11,7 @@ import {
   renameEvent,
   rescheduleEvent,
   restoreEvent,
+  setEventRepeat,
 } from "./calendar-actions";
 
 /** How long the "Event deleted · Undo" toast stays up. */
@@ -105,7 +107,7 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
       shown.map((event) => (event.id === id ? { ...event, ...changed } : event)),
     );
 
-  const add = (title: string, { day, start, end }: EventTimes) => {
+  const add = (title: string, { day, start, end }: EventTimes, repeat: Repeat = "none") => {
     if (title.trim() === "") {
       return;
     }
@@ -113,14 +115,19 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
     const placeholderId = `${SAVING}${crypto.randomUUID()}`;
     setError(null);
     setEvents((shown) => [...shown, { id: placeholderId, title: title.trim(), ...times }]);
-    track(placeholderId, addEvent(title, times)).then(
-      (saved) =>
+    track(placeholderId, addEvent(title, times, repeat)).then(
+      (saved) => {
+        // A repeating Event's other occurrences come with the next read.
+        if (repeat !== "none") {
+          setReloads((count) => count + 1);
+        }
         // A load may already have brought the saved Event; keep one copy.
         setEvents((shown) =>
           shown.flatMap((event) =>
             event.id === placeholderId ? [saved] : event.id === saved.id ? [] : [event],
           ),
-        ),
+        );
+      },
       () => {
         setEvents((shown) => shown.filter((event) => event.id !== placeholderId));
         setError("Couldn't save that Event. Try again.");
@@ -128,25 +135,53 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
     );
   };
 
-  const rename = (id: string, title: string) => {
+  /** The Events a change with `scope` reaches: the one, or every shown occurrence of its repeating Event. */
+  const reached = (id: string, scope: Scope) => {
+    const series = events.find((event) => event.id === id)?.series?.id;
+    return (event: CalendarEvent) =>
+      event.id === id || (scope === "all" && series !== undefined && event.series?.id === series);
+  };
+
+  /** Saves a change to a whole repeating Event, then reads the Events again, since its other occurrences moved too. */
+  const settle = (id: string, scope: Scope, save: Promise<unknown>) => {
+    if (scope === "all" && events.find((event) => event.id === id)?.series !== undefined) {
+      save.then(() => setReloads((count) => count + 1), () => undefined);
+    }
+    return save;
+  };
+
+  const rename = (id: string, title: string, scope: Scope = "all") => {
     if (title.trim() === "") {
       return;
     }
     setError(null);
-    change(id, { title: title.trim() });
-    enqueue(id, () => renameEvent(id, title)).catch(failed("Couldn't rename that Event."));
+    const isReached = reached(id, scope);
+    setEvents((shown) => shown.map((event) => (isReached(event) ? { ...event, title: title.trim() } : event)));
+    enqueue(id, () => renameEvent(id, title, scope)).catch(failed("Couldn't rename that Event."));
   };
 
-  const reschedule = (id: string, times: EventTimes) => {
+  const reschedule = (id: string, times: EventTimes, scope: Scope = "all") => {
     setError(null);
     change(id, times);
-    enqueue(id, () => rescheduleEvent(id, times)).catch(failed("Couldn't move that Event."));
+    settle(id, scope, enqueue(id, () => rescheduleEvent(id, times, scope))).catch(
+      failed("Couldn't move that Event."),
+    );
   };
 
-  const remove = (id: string) => {
+  /** Makes an Event repeat by a preset, or stop repeating, for every occurrence. */
+  const setRepeat = (id: string, repeat: Repeat) => {
     setError(null);
-    setEvents((shown) => shown.filter((event) => event.id !== id));
-    const snapshot = enqueue(id, () => deleteEvent(id));
+    enqueue(id, () => setEventRepeat(id, repeat)).then(
+      () => setReloads((count) => count + 1),
+      failed("Couldn't change how that Event repeats."),
+    );
+  };
+
+  const remove = (id: string, scope: Scope = "all") => {
+    setError(null);
+    const isReached = reached(id, scope);
+    setEvents((shown) => shown.filter((event) => !isReached(event)));
+    const snapshot = enqueue(id, () => deleteEvent(id, scope));
     snapshot.catch(() => {
       setUndoable(null);
       failed("Couldn't delete that Event. Try again.")();
@@ -156,8 +191,9 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
 
   const undo = ({ snapshot }: Undoable) => {
     setUndoable(null);
+    // A repeating Event comes back with all its occurrences, so the Events are read again.
     snapshot.then(restoreEvent).then(
-      (restored) => setEvents((shown) => [...shown, restored]),
+      () => setReloads((count) => count + 1),
       () => setError("Couldn't bring that Event back."),
     );
   };
@@ -166,8 +202,11 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
   const adopt = (event: CalendarEvent) =>
     setEvents((shown) => [...shown.filter((other) => other.id !== event.id), event]);
 
-  /** Stops showing an Event taken out of nexo elsewhere, such as one moved to Google. */
-  const forget = (id: string) => setEvents((shown) => shown.filter((event) => event.id !== id));
+  /** Stops showing an Event taken out of nexo elsewhere, such as one moved to Google: a repeating one with every occurrence. */
+  const forgetSeries = (id: string) => {
+    const series = events.find((event) => event.id === id)?.series?.id;
+    setEvents((shown) => shown.filter((event) => event.id !== id && (series === undefined || event.series?.id !== series)));
+  };
 
-  return { events, error, undoable, add, rename, reschedule, remove, undo, adopt, forget };
+  return { events, error, undoable, add, rename, reschedule, setRepeat, remove, undo, adopt, forget: forgetSeries, reload: () => setReloads((count) => count + 1) };
 }
