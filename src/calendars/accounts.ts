@@ -74,6 +74,12 @@ export class ConnectAccountError extends Error {
 const DAYS_BACK = 90;
 const DAYS_AHEAD = 400;
 
+/** The instants Events are cached between, from now. */
+export function cacheWindow(): { from: Date; to: Date } {
+  const day = 24 * 60 * 60_000;
+  return { from: new Date(Date.now() - DAYS_BACK * day), to: new Date(Date.now() + DAYS_AHEAD * day) };
+}
+
 type AccountRow = typeof calendarAccounts.$inferSelect;
 type CalendarRow = typeof accountCalendars.$inferSelect;
 
@@ -166,14 +172,16 @@ async function sync(account: AccountRow, bearer: string, listed: google.GoogleCa
     rows.push(row);
   }
 
-  const day = 24 * 60 * 60_000;
-  const from = new Date(Date.now() - DAYS_BACK * day);
-  const to = new Date(Date.now() + DAYS_AHEAD * day);
+  const { from, to } = cacheWindow();
   await Promise.all(
     rows.map(async (row) => {
       try {
-        const fetched = await google.listEvents(bearer, row.googleId, from, to);
-        const events = fetched.map(fromGoogle).filter((event) => event !== null);
+        const [fetched, repeating] = await Promise.all([
+          google.listEvents(bearer, row.googleId, from, to),
+          google.listRepeating(bearer, row.googleId, from, to),
+        ]);
+        const series = new Map(repeating.map((event) => [event.id, event]));
+        const events = fetched.map((event) => fromGoogle(event, series)).filter((event) => event !== null);
         await db
           .update(accountCalendars)
           .set({ events: JSON.stringify(events), failedAt: null })
@@ -350,8 +358,13 @@ export async function recordEvent(calendarId: string, googleEventId: string, now
   if (row === undefined) {
     return;
   }
-  const replacement = now === null ? null : fromGoogle(now);
   const cached = JSON.parse(row.calendar.events) as OutsideEvent[];
+  const before = cached.find((event) => event.id === googleEventId);
+  let replacement = now === null ? null : fromGoogle(now);
+  // One occurrence changed on its own still repeats as its series does, which Google only says on the series.
+  if (replacement !== null && !replacement.allDay && before !== undefined && !before.allDay && before.series) {
+    replacement = { ...replacement, series: before.series };
+  }
   const kept = cached.flatMap((event) =>
     event.id !== googleEventId ? [event] : replacement === null ? [] : [replacement],
   );
@@ -361,6 +374,37 @@ export async function recordEvent(calendarId: string, googleEventId: string, now
   await getDb()
     .update(accountCalendars)
     .set({ events: JSON.stringify(kept) })
+    .where(eq(accountCalendars.id, calendarId));
+}
+
+/**
+ * Replaces every cached occurrence of a repeating Event with what Google now
+ * says: `series` is the repeating Event itself (null once it is deleted) and
+ * `instances` its occurrences. A single Event made to repeat goes from the
+ * cache too, as its occurrences take its place.
+ */
+export async function recordSeries(
+  calendarId: string,
+  seriesId: string,
+  series: GoogleEvent | null,
+  instances: GoogleEvent[],
+): Promise<void> {
+  const [row] = (await calendarRows()).filter(({ calendar }) => calendar.id === calendarId);
+  if (row === undefined) {
+    return;
+  }
+  const repeating = new Map(series === null || series.recurrence === undefined ? [] : [[seriesId, series]]);
+  const cached = JSON.parse(row.calendar.events) as OutsideEvent[];
+  const kept = cached.filter((event) => event.id !== seriesId && (event.allDay || event.series?.id !== seriesId));
+  const replacements =
+    series === null
+      ? []
+      : series.recurrence === undefined
+        ? [fromGoogle(series)]
+        : instances.map((instance) => fromGoogle(instance, repeating));
+  await getDb()
+    .update(accountCalendars)
+    .set({ events: JSON.stringify([...kept, ...replacements.filter((event) => event !== null)]) })
     .where(eq(accountCalendars.id, calendarId));
 }
 

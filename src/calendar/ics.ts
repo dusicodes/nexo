@@ -27,6 +27,18 @@ export type TimedOutsideEvent = {
    * owner, with no one else invited (GLOSSARY.md, Event). Never set by a Subscription.
    */
   editable?: boolean;
+  /** Set on an occurrence of a repeating Google Event. Never set by a Subscription. */
+  series?: OutsideSeries;
+};
+
+/** What an occurrence of a repeating Google Event knows of its series (issue #53). */
+export type OutsideSeries = {
+  /** Google's id for the repeating Event itself. */
+  id: string;
+  /** Its RRULE text, without the "RRULE:" prefix; null when Google did not give it. */
+  rule: string | null;
+  /** The day of its first occurrence, which the Repeat menu's words are for; null when not known. */
+  firstDay: LocalDate | null;
 };
 
 /** An Event from outside nexo that lasts whole days, from `day` to `lastDay` included. */

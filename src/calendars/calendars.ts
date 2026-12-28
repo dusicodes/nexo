@@ -40,7 +40,9 @@ export {
   changeGoogleEvent,
   ConfirmationNeededError,
   removeGoogleEvent,
+  setGoogleRepeat,
 } from "./owned";
+export { CannotMoveSeriesError } from "@/events/events";
 export { moveEvent, SameCalendarError, type EventSource, type MovedEvent } from "./moving";
 
 export type NexoCalendar = {
