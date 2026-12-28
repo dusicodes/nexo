@@ -224,7 +224,9 @@ from" lists the Backlinks under the body. A row of Notebooks above the list (`no
 `use-notebooks.ts`, issue #58) shows only the Notes of the one picked; a Note is moved by
 dragging it from the list onto a name, with a mouse or pen, or from the line under its
 title, and either can be undone. A search field over the row (`use-note-search.ts`, issue #60)
-lists what matches in the Notebook being viewed, a moment after typing pauses. The shell, the Notes view and the Calendar view themselves have no automated
+lists what matches in the Notebook being viewed, a moment after typing pauses. A line in
+the Notes Panel (`notes-summary.tsx`, issue #61) writes a quick untitled Note, in no
+Notebook, without leaving the Focus; a retry after a failed save keeps the same id. The shell, the Notes view and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -449,8 +451,8 @@ nexo's own Events, and each Calendar can be switched on or off (issue #43). Goog
 accounts can be connected, showing all their calendars read-only (issue #44). Notes can be
 written, edited and deleted with undo, and the latest ones show in a Notes Panel (issue
 #57), and link to each other with `[[Title]]`, shown from both ends and kept through a
-rename (issue #59), and be grouped in Notebooks (issue #58) and searched (issue #60); quick capture, export, the
-Journal and Suggested titles are not built. Today is
+rename (issue #59), and be grouped in Notebooks (issue #58), searched (issue #60) and written quickly from the
+Notes Panel (issue #61); export, the Journal and Suggested titles are not built. Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -586,6 +588,8 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-28 - Quick capture (issue #61, spec #55): a line in the Notes Panel that makes an
+  untitled Note from what is typed. Updates sections 7 and 12.
 - 2026-12-20 - Searching Notes (issue #60, spec #55): a field above the list, over one
   Notebook or all, with the match marked. Updates sections 6, 7 and 12.
 - 2026-12-20 - Notebooks (issue #58, spec #55): `notebooks` table and `notes.notebook_id`, a

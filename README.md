@@ -206,7 +206,8 @@ strip, and you drag them between the two, across days, or by their bottom edge. 
 iCal/ICS link (a holiday calendar, a university timetable) to subscribe to it as a
 read-only Calendar, or connect Google accounts to see all their calendars read-only (see
 **Google Calendar accounts** below), and switch each Calendar on or off from the list
-under the Calendar's heading. The Notes Panel lists your latest Notes; as the Focus, Notes
+under the Calendar's heading. The Notes Panel lists your latest Notes, and its line writes
+a quick Note when you press Enter, wherever you are; as the Focus, Notes
 is a list beside the Note you have open. Markdown turns into headings, lists and
 checkboxes as you type, `/` at the start of a line offers the same, and Notes save on
 their own. Type `[[` or `@` to link to another Note; renaming a Note updates the Links to
