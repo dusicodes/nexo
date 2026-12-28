@@ -101,6 +101,7 @@ function QuickNote({ onWritten }: { onWritten: (note: NoteListing) => void }) {
         title: "",
         firstLine: firstLine(body),
         notebookId: null,
+        day: null,
         editedAt: new Date().toISOString(),
       });
       // Text typed while it saved is the next Note, so only the saved line goes.

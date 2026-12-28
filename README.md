@@ -111,7 +111,7 @@ Each area is labeled with its current status. Nothing in the "planned" rows is s
 | Architecture documentation | `architecture.md` describing the technical design | Foundation, in progress |
 | Daily planning loop | Assistant plans the day from todos and produces a daily summary | Planned, v1 focus |
 | Today and Tasks | A calm page of the day's Tasks; AI summaries come later | In progress, v1 focus ([spec #29](https://github.com/dusicodes/nexo/issues/29)) |
-| Notes | Notes in Markdown that link to each other, grouped in Notebooks and searchable; a Journal and export come next | In progress, v1 focus ([spec #55](https://github.com/dusicodes/nexo/issues/55)) |
+| Notes | Notes in Markdown that link to each other, grouped in Notebooks, searchable and exportable, with a Journal of one Entry a day; Suggested titles come next | In progress, v1 focus ([spec #55](https://github.com/dusicodes/nexo/issues/55)) |
 | GitHub dashboard | Unfinished PRs, pending reviews, next-build suggestions | Planned, v1 focus |
 | Reading list | Save and organize articles to read later | Planned, v1 focus |
 | Unified inbox | One triage view for work, school, and personal streams | Planned, after v1 |
@@ -215,7 +215,9 @@ it, and each Note lists the ones that link to it. Group Notes in Notebooks with 
 names above the list: `+` makes one, and you move a Note by dragging it onto a name or from
 the line under its title. The search field finds words in titles and bodies, in the
 Notebook you are viewing or in every Note under All. "Export all as .md" under the list
-downloads every Note as `.md` files in one zip, a folder per Notebook.
+downloads every Note as `.md` files in one zip, a folder per Notebook. The Journal, last
+in the row, keeps one Entry a day: "Today's Entry" opens today's, or starts one titled with
+the date, and an Entry left empty is thrown away.
 
 ### Requirements
 

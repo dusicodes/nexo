@@ -145,7 +145,7 @@ Boundary rules:
 | Notebooks | `notebooks` table and a nullable `notes.notebook_id`, read and written only through the Notes module (`src/notes/notebooks.ts`, issue #58), so a Note is in one Notebook or none. Names are unique ignoring case through `name_key`, at most 24 characters, and "All" and "Journal" are refused (`src/notes/notebook-names.ts`). A Note joins the Notebook named by the write that starts it; after that only a move changes it, which is not an edit. Deleting a Notebook takes its Notes out of it (the foreign key sets null) and returns a snapshot that puts back the Notebook and its Notes, except those moved elsewhere since. Tested against in-memory PGlite with the real migrations | `implemented` |
 | Searching Notes | `search` in the Notes module (issue #60): reads the Notes of one Notebook or all, and matches titles and bodies in a pure function (`src/notes/search.ts`) over the text as it reads, without Markdown marks, ignoring case. Title matches come first. No index is kept: 500 Notes of 2,000 characters took about 0.2 s. Tested | `implemented` |
 | Exporting Notes | `GET /api/notes/export` (issue #62, ADR-0004), which checks the session itself as the proxy leaves `/api` open: `everyNote` in the Notes module reads every stored Note, oldest first, with its Notebook's name, and a pure function (`src/notes/export-names.ts`) names one `.md` file per Note, holding the body exactly as stored, in a folder per Notebook. Untitled Notes are numbered, characters file names can't hold become "-", and clashing names, even by case alone, get a number. Zipped with `fflate` and sent as `nexo-notes.zip`. Naming and the route are tested | `implemented` |
-| The Journal | Unbuilt, to live in the Notes module. An Entry has its day as `YYYY-MM-DD` text (D11), at most one a day | `selected` |
+| The Journal | Not a `notebooks` row: an Entry is a Note with a nullable, unique `notes.journal_day`, the owner's local day as `YYYY-MM-DD` text sent by the browser (D11), so the database holds a day to at most one Entry. Read and written through the Notes module (`notes.ts`, `notebooks.ts`, the pure `journal.ts`, issue #63). A write with `startOn` starts the day's Entry, titled with the date ("Friday 18 December 2026") and in no Notebook; if the day has its Entry already, or another Note has that title, what is written is kept as a plain untitled Note instead. An Entry's title is refused any change, a move to a Notebook is refused, and no Note can be moved into the Journal. An Entry with no body counts as empty, so it is not listed and is thrown away when left. Search takes the Journal as one more place (`JOURNAL`), listing Entries by day, and export puts Entries in a `Journal` folder. Restoring a deleted Entry whose day or title was taken meanwhile brings it back as a plain Note. Tested against in-memory PGlite with the real migrations | `implemented` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
 - **Data ownership:** each module writes its entities only through repositories. The UI
@@ -225,7 +225,12 @@ from" lists the Backlinks under the body. A row of Notebooks above the list (`no
 `use-notebooks.ts`, issue #58) shows only the Notes of the one picked; a Note is moved by
 dragging it from the list onto a name, with a mouse or pen, or from the line under its
 title, and either can be undone. A search field over the row (`use-note-search.ts`, issue #60)
-lists what matches in the Notebook being viewed, a moment after typing pauses. A line in
+lists what matches in the Notebook being viewed, a moment after typing pauses. The Journal
+(issue #63) sits last in the row and can't be renamed, deleted or dropped on; viewed, it
+lists Entries by day, the latest first, and "Today's Entry" (or "New Note") opens today's
+Entry or starts it. If another Note already has the date as its title, the page offers to
+open that Note. An Entry's title can't be edited, it is not dragged, and the line under its
+title says "in Journal" instead of offering a move. A line in
 the Notes Panel (`notes-summary.tsx`, issue #61) writes a quick untitled Note, in no
 Notebook, without leaving the Focus; a retry after a failed save keeps the same id. "Export
 all as .md" under the list saves what is still being typed, then fetches the zip, so a
@@ -455,8 +460,8 @@ accounts can be connected, showing all their calendars read-only (issue #44). No
 written, edited and deleted with undo, and the latest ones show in a Notes Panel (issue
 #57), and link to each other with `[[Title]]`, shown from both ends and kept through a
 rename (issue #59), and be grouped in Notebooks (issue #58), searched (issue #60), written quickly from the
-Notes Panel (issue #61) and exported as `.md` files (issue #62); the Journal and Suggested
-titles are not built. Today is
+Notes Panel (issue #61) and exported as `.md` files (issue #62), and a Journal keeps an
+Entry a day (issue #63); Suggested titles are not built. Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -592,6 +597,8 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-28 - The Journal (issue #63, spec #55): Entries are Notes with a unique
+  `journal_day` (migration `0009_journal`), not a Notebook row. Updates sections 6, 7 and 12.
 - 2026-12-28 - Exporting Notes (issue #62, spec #55): "Export all as .md" downloads one zip,
   a file per Note in a folder per Notebook, through `/api/notes/export`. Adds `fflate`.
   Updates sections 6, 7 and 12.

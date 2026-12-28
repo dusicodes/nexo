@@ -139,6 +139,7 @@ function checkSnapshot(snapshot: NotebookSnapshot): NotebookSnapshot {
 /**
  * Puts a Note in a Notebook, or in none for null. Does nothing for a Note
  * nothing is stored of yet: it joins its Notebook with the write that starts it.
+ * The Journal has no row here: an Entry stays in it, and nothing else goes in.
  */
 export async function moveNote(noteId: string, notebookId: string | null): Promise<void> {
   if (notebookId !== null) {
@@ -146,6 +147,16 @@ export async function moveNote(noteId: string, notebookId: string | null): Promi
     if (found === undefined) {
       throw new NotebookNotFoundError(notebookId);
     }
+  }
+  const [note] = await getDb()
+    .select({ day: notes.journalDay })
+    .from(notes)
+    .where(eq(notes.id, noteId));
+  if (note?.day != null) {
+    if (notebookId !== null) {
+      throw new Error("An Entry stays in the Journal.");
+    }
+    return;
   }
   await getDb().update(notes).set({ notebookId }).where(eq(notes.id, noteId));
 }

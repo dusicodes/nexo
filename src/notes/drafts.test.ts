@@ -161,6 +161,15 @@ describe("what the owner has typed but not yet saved", () => {
     expect(drafts.anyUnsaved()).toBe(false);
   });
 
+  it("keeps saying which day's Entry a Note starts until nothing typed is left to save", async () => {
+    drafts.write("a", { body: " ", startOn: "2026-12-18" });
+    await vi.advanceTimersByTimeAsync(650);
+    drafts.write("a", { body: " one" });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(saved[1]).toEqual(["a", { body: " one", startOn: "2026-12-18" }]);
+  });
+
   it("says when everything typed is stored at last, after failures too", async () => {
     working = false;
     let stored = false;

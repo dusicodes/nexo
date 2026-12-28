@@ -3,6 +3,7 @@
 import type { NameProblem } from "@/notes/notebook-names";
 import * as notebooks from "@/notes/notebooks";
 import * as notes from "@/notes/notes";
+import { isLocalDate } from "@/tasks/local-date";
 import type { TitleClash } from "@/notes/titles";
 import { requireSession } from "./require-session";
 
@@ -38,7 +39,7 @@ export async function loadNotes(limit?: number): Promise<notes.NoteListing[]> {
   return notes.list(limit);
 }
 
-/** Searches the Notes in one Notebook, or all of them for null. */
+/** Searches the Notes in one Notebook, the Journal for JOURNAL, or all of them for null. */
 export async function searchNotes(
   query: string,
   notebookId: string | null,
@@ -60,11 +61,14 @@ export async function loadNote(id: string): Promise<notes.Note> {
 /**
  * What a save came to: the title the Note now has, the one it was refused, if
  * any, and the rename to undo if Links to the Note were rewritten.
+ * `notEntry` says a Note meant to start a day's Entry was kept as a plain
+ * Note, because the day has its Entry already or another Note has its title.
  */
 export type SavedNote = {
   title: string;
   clash: TitleClash | null;
   renamed: notes.Renamed | null;
+  notEntry: boolean;
 };
 
 /**
@@ -78,21 +82,25 @@ export async function saveNote(id: string, changes: notes.NoteChanges): Promise<
   if (typeof changes !== "object" || changes === null) {
     throw new Error("Not changes to a Note.");
   }
-  const { title, body, startIn } = changes;
+  const { title, body, startIn, startOn } = changes;
   if (![title, body].every((text) => text === undefined || typeof text === "string")) {
     throw new Error("A Note's title and body must be text.");
   }
   if (startIn !== undefined) {
     checkNotebookId(startIn);
   }
+  if (startOn !== undefined && !isLocalDate(startOn)) {
+    throw new Error("An Entry's day must be a YYYY-MM-DD date.");
+  }
   try {
-    const { note, renamed } = await notes.write(id, { title, body, startIn });
-    return { title: note?.title ?? "", clash: null, renamed };
+    const { note, renamed } = await notes.write(id, { title, body, startIn, startOn });
+    const notEntry = startOn !== undefined && note !== null && note.day !== startOn;
+    return { title: note?.title ?? "", clash: null, renamed, notEntry };
   } catch (error) {
     if (error instanceof notes.TitleTakenError) {
-      const { note } = await notes.write(id, { body, startIn });
+      const { note } = await notes.write(id, { body, startIn, startOn });
       const clash = { title: error.title, free: error.free };
-      return { title: note?.title ?? "", clash, renamed: null };
+      return { title: note?.title ?? "", clash, renamed: null, notEntry: false };
     }
     throw error;
   }

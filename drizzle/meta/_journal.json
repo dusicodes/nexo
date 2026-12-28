@@ -64,6 +64,13 @@
       "when": 1797731334866,
       "tag": "0008_notebooks",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798466618326,
+      "tag": "0009_journal",
+      "breakpoints": true
     }
   ]
 }

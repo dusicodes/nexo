@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { cn } from "cn";
 import { editedLabel } from "@/notes/edited";
+import { entryName, JOURNAL } from "@/notes/journal";
 import type { Backlink, FoundNote, NoteListing } from "@/notes/notes";
 import type { Marked } from "@/notes/search";
 import { cleanTitle, titleKey, type TitleClash } from "@/notes/titles";
@@ -34,9 +35,11 @@ export function Notes({ item }: { item: string | null }) {
     opening,
     clash,
     message,
+    titledToday,
     undoable,
     openNote,
     startNote,
+    todaysEntry,
     changeBody,
     changeTitle,
     saveNow,
@@ -63,12 +66,20 @@ export function Notes({ item }: { item: string | null }) {
     setReading(true);
     void openNote(id);
   };
-  const start = () => {
+  const start = (entry: boolean) => {
+    if (day === null) {
+      return;
+    }
     search.clear();
     setStarted(true);
     setReading(true);
-    startNote();
+    if (entry) {
+      todaysEntry(day);
+    } else {
+      startNote(day);
+    }
   };
+  const inJournal = books.viewing === JOURNAL;
 
   return (
     <main className={cn("flex flex-1 flex-col", listShown && "xl:pr-[336px]")}>
@@ -94,20 +105,27 @@ export function Notes({ item }: { item: string | null }) {
           >
             <div className="mb-3 flex items-baseline justify-between gap-4">
               <h1 className="font-serif text-xl text-muted-foreground italic">Notes</h1>
-              <button type="button" className={quiet} onClick={start}>
+              <button type="button" className={quiet} onClick={() => start(false)}>
                 New Note
               </button>
             </div>
             <NoteSearch
               search={search}
               where={
-                books.notebooks.find((notebook) => notebook.id === books.viewing)?.name ??
-                "your Notes"
+                inJournal
+                  ? "the Journal"
+                  : (books.notebooks.find((notebook) => notebook.id === books.viewing)?.name ??
+                    "your Notes")
               }
               onOpen={choose}
             />
             {notes !== null && (
-              <NotebookRow notebooks={books} over={held?.over} onChoose={search.clear} />
+              <NotebookRow
+                notebooks={books}
+                over={held?.over}
+                onChoose={search.clear}
+                onToday={() => start(true)}
+              />
             )}
             {search.shown !== null && day !== null && (
               <NoteList
@@ -126,7 +144,9 @@ export function Notes({ item }: { item: string | null }) {
             )}
             {books.viewing !== null && viewed?.length === 0 && search.query.trim() === "" && (
               <p className="font-serif text-[15px] text-muted-foreground italic">
-                No Notes here yet. Write one, or move one here.
+                {inJournal
+                  ? "No Entries yet. Start with Today's Entry."
+                  : "No Notes here yet. Write one, or move one here."}
               </p>
             )}
             {held !== null && <HeldNoteChip held={held}>{listedName(held.note)}</HeldNoteChip>}
@@ -174,11 +194,15 @@ export function Notes({ item }: { item: string | null }) {
                 clash={clash}
                 autoFocus={started}
                 notebook={
-                  <NoteNotebook
-                    notebookId={open.notebookId}
-                    notebooks={books}
-                    onMove={(to) => books.move(open.id, to)}
-                  />
+                  open.day === null ? (
+                    <NoteNotebook
+                      notebookId={open.notebookId}
+                      notebooks={books}
+                      onMove={(to) => books.move(open.id, to)}
+                    />
+                  ) : (
+                    <span className="font-serif italic">in Journal</span>
+                  )
                 }
                 onTitle={changeTitle}
                 onTitleDone={saveNow}
@@ -200,6 +224,21 @@ export function Notes({ item }: { item: string | null }) {
         {message !== null && (
           <p role="status" className="mt-6 font-serif text-base text-muted-foreground italic">
             {message}
+          </p>
+        )}
+        {titledToday !== null && (
+          <p role="status" className="mt-6 text-base text-muted-foreground">
+            <span className="font-serif italic">
+              Another Note is already called “{titledToday.title}”, so today&apos;s Entry
+              can&apos;t have that title yet.
+            </span>{" "}
+            <button
+              type="button"
+              className="text-link underline-offset-4 hover:text-link-hover hover:underline focus-visible:underline focus-visible:outline-none"
+              onClick={() => choose(titledToday.id)}
+            >
+              Open it
+            </button>
           </p>
         )}
 
@@ -292,9 +331,11 @@ function NoteList({
                 <span className="truncate text-[15px]">
                   {found?.title ? <MarkedText text={found.title} /> : listedName(note)}
                 </span>
-                <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
-                  {editedLabel(note.editedAt, day)}
-                </span>
+                {note.day === null && (
+                  <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
+                    {editedLabel(note.editedAt, day)}
+                  </span>
+                )}
               </span>
               <span className="block truncate text-[13px] text-muted-foreground">
                 {found?.body ? (
@@ -313,8 +354,16 @@ function NoteList({
   );
 }
 
-/** What a list calls a Note: its title, or its first line while it is untitled. */
-export function listedName(note: Pick<NoteListing, "title" | "firstLine">) {
+/**
+ * What a list calls a Note: its title, or its first line while it is
+ * untitled. An Entry's day goes without its year.
+ */
+export function listedName(
+  note: Pick<NoteListing, "title" | "firstLine"> & { day?: string | null },
+) {
+  if (note.day) {
+    return entryName(note.day);
+  }
   return (
     note.title ||
     note.firstLine || <span className="font-serif text-muted-foreground italic">New Note</span>
@@ -370,6 +419,7 @@ function OpenNoteView({
         rows={1}
         value={title}
         aria-label="Note title"
+        readOnly={note.day !== null}
         placeholder="Untitled"
         className="block field-sizing-content w-full resize-none bg-transparent text-[30px] leading-[1.18] font-medium tracking-[-0.02em] outline-none placeholder:font-serif placeholder:font-normal placeholder:text-faint placeholder:italic sm:text-4xl"
         onChange={(event) => {

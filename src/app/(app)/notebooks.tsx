@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { cn } from "cn";
 import { cleanNotebookName, NOTEBOOK_NAME_LIMIT } from "@/notes/notebook-names";
+import { JOURNAL } from "@/notes/journal";
 import type { Notebook } from "@/notes/notebooks";
 import type { NoteListing } from "@/notes/notes";
 import type { useNotebooks } from "./use-notebooks";
@@ -19,20 +20,32 @@ type Notebooks = ReturnType<typeof useNotebooks>;
 /** Marks a name a Note can be dropped on, with the Notebook's id, or nothing for All. */
 const DROP = "data-drop-notebook";
 
+/** A name in the row, and the one being viewed. */
+const name =
+  "border-b-[1.5px] border-transparent text-[15px] leading-8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:leading-6";
+const chosen = "border-foreground text-foreground";
+
 const tool =
   "text-[13.5px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-/** All, then the owner's Notebooks, then "+"; under them, what can be done to the one being viewed. */
+/**
+ * All, then the owner's Notebooks, then the Journal and "+"; under them, what
+ * can be done to the one being viewed. The Journal can't be renamed, deleted
+ * or dropped on.
+ */
 export function NotebookRow({
   notebooks: { notebooks, viewing, view, make, rename, remove },
   over,
   onChoose,
+  onToday,
 }: {
   notebooks: Notebooks;
   /** Where a Note held over the row would be dropped; undefined when none would. */
   over: string | null | undefined;
   /** Another Notebook, or All, was picked. */
   onChoose: () => void;
+  /** "Today's Entry" was pressed. */
+  onToday: () => void;
 }) {
   const [naming, setNaming] = useState<"new" | "viewed" | null>(null);
   const viewed = notebooks.find((notebook) => notebook.id === viewing);
@@ -72,9 +85,9 @@ export function NotebookRow({
               aria-pressed={id === viewing}
               {...{ [DROP]: id ?? "" }}
               className={cn(
-                "border-b-[1.5px] border-transparent text-base leading-8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:leading-6",
-                notebook === null ? "font-serif italic" : "text-[15px]",
-                id === viewing ? "border-foreground text-foreground" : "text-muted-foreground",
+                name,
+                notebook === null && "font-serif text-base italic",
+                id === viewing ? chosen : "text-muted-foreground",
                 id === over && "border-link text-link",
               )}
               onClick={() => choose(id)}
@@ -83,6 +96,14 @@ export function NotebookRow({
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-pressed={viewing === JOURNAL}
+          className={cn(name, viewing === JOURNAL ? chosen : "text-muted-foreground")}
+          onClick={() => choose(JOURNAL)}
+        >
+          Journal
+        </button>
         {naming === "new" ? (
           <NameField
             name=""
@@ -108,6 +129,13 @@ export function NotebookRow({
           </button>
         )}
       </div>
+      {viewing === JOURNAL && naming === null && (
+        <div className="mt-1.5 flex gap-4">
+          <button type="button" className={cn(tool, "text-link")} onClick={onToday}>
+            Today&apos;s Entry
+          </button>
+        </div>
+      )}
       {viewed !== undefined && naming === null && (
         <div className="mt-1.5 flex gap-4">
           <button type="button" className={tool} onClick={() => setNaming("viewed")}>
@@ -305,7 +333,8 @@ export function useNoteDrag(onDrop: (id: string, notebookId: string | null) => v
 
   const press = (event: React.PointerEvent, note: NoteListing) => {
     dragged.current = false;
-    if (event.pointerType === "touch" || event.button !== 0) {
+    // An Entry stays in the Journal.
+    if (event.pointerType === "touch" || event.button !== 0 || note.day !== null) {
       return;
     }
     stop.current?.();

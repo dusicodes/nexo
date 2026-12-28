@@ -14,6 +14,10 @@ import { notebooks } from "./notebooks";
  * notebook_id is the one Notebook the Note is in, null for none; deleting the
  * Notebook keeps the Note.
  *
+ * journal_day makes the Note the Entry for that local day (D11, `YYYY-MM-DD`)
+ * in the Journal, which is no Notebook row; null for any other Note. Unique,
+ * so a day has at most one Entry. An Entry is in no Notebook.
+ *
  * updated_at is when the owner last changed the Note, which is the order the
  * list is in; seq settles ties, as for Tasks.
  */
@@ -24,6 +28,7 @@ export const notes = pgTable("notes", {
   titleKey: text("title_key").unique(),
   body: text("body").notNull().default(""),
   notebookId: text("notebook_id").references(() => notebooks.id, { onDelete: "set null" }),
+  journalDay: text("journal_day").unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
 });

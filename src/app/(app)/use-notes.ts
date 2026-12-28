@@ -2,10 +2,12 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { isBlank } from "@/notes/blank";
+import { entryTitle, JOURNAL } from "@/notes/journal";
 import { firstLine } from "@/notes/first-line";
 import { renameLinks } from "@/notes/links";
 import type { Backlink, NoteListing, NoteSnapshot, Renamed } from "@/notes/notes";
 import { cleanTitle, titleKey, type TitleClash } from "@/notes/titles";
+import type { LocalDate } from "@/tasks/local-date";
 import { noteDrafts, onNoteSaved } from "./note-drafts";
 import {
   deleteNote,
@@ -23,7 +25,18 @@ import { useNotebooks } from "./use-notebooks";
 const UNDO_MS = 5_000;
 
 /** The Note on the page, as it was opened; what is typed in it since is in `current`. */
-export type OpenNote = { id: string; title: string; body: string; notebookId: string | null };
+export type OpenNote = {
+  id: string;
+  title: string;
+  body: string;
+  notebookId: string | null;
+  /** The day it is the Entry for, or null for a Note that is none. */
+  day: LocalDate | null;
+};
+
+/** Where a Note is shown: its Notebook, the Journal for an Entry, or null for none. */
+const placeOf = (note: { notebookId: string | null; day: LocalDate | null }) =>
+  note.day === null ? note.notebookId : JOURNAL;
 
 /** What the owner just did, as the toast says it, and how to take it back. */
 export type Undoable = { label: string; undo: () => Promise<void> };
@@ -45,6 +58,8 @@ export function useNotes(first: string | null) {
   const [opening, setOpening] = useState(0);
   const [clash, setClash] = useState<TitleClash | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // A Note that has the title today's Entry would have, offered in its place.
+  const [titledToday, setTitledToday] = useState<NoteListing | null>(null);
   const [undoable, setUndoable] = useState<Undoable | null>(null);
   const [linkedFrom, setLinkedFrom] = useState<LinkedFrom | null>(null);
   // Counts the times a title changed, after which other Notes may link here.
@@ -75,14 +90,17 @@ export function useNotes(first: string | null) {
     withdrawUndo: (undoable) => setUndoable((shown) => (shown === undoable ? null : shown)),
   });
   const { setNotebooks } = books;
-  /** The Notes in the Notebook being viewed. */
+  /** The Notes in the Notebook being viewed; in the Journal, by day, the latest first. */
   const viewed =
     books.viewing === null
       ? notes
-      : (notes?.filter((note) => note.notebookId === books.viewing) ?? null);
+      : books.viewing === JOURNAL
+        ? (notes?.filter((note) => note.day !== null).sort(byDay) ?? null)
+        : (notes?.filter((note) => note.notebookId === books.viewing) ?? null);
 
   const show = (note: OpenNote | null) => {
     asked.current += 1;
+    setTitledToday(null);
     current.current = note;
     setOpen(note);
     setOpening((count) => count + 1);
@@ -188,6 +206,15 @@ export function useNotes(first: string | null) {
     void reload();
   });
 
+  /** A Note started as today's Entry was kept as a plain Note instead, as another tab got there first. */
+  const onNotEntry = useEffectEvent((id: string) => {
+    setMessage(
+      "Today already has an Entry, or a Note with its title, so this was kept as a Note of its own.",
+    );
+    void reopen(id);
+    void reload();
+  });
+
   useEffect(
     () =>
       onNoteSaved((id, saved, changes) => {
@@ -196,6 +223,9 @@ export function useNotes(first: string | null) {
         }
         if (saved.renamed !== null) {
           onRenamed(saved.renamed);
+        }
+        if (saved.notEntry) {
+          onNotEntry(id);
         }
         if (saved.clash === null) {
           return;
@@ -229,9 +259,16 @@ export function useNotes(first: string | null) {
   }, [undoable]);
 
   /** Puts the open Note at the top of the list as last typed. */
-  const list = ({ id, title, body, notebookId }: OpenNote) =>
+  const list = ({ id, title, body, notebookId, day }: OpenNote) =>
     setNotes((shown) => [
-      { id, title, firstLine: firstLine(body), notebookId, editedAt: new Date().toISOString() },
+      {
+        id,
+        title,
+        firstLine: firstLine(body),
+        notebookId,
+        day,
+        editedAt: new Date().toISOString(),
+      },
       ...(shown ?? []).filter((listed) => listed.id !== id),
     ]);
 
@@ -265,7 +302,7 @@ export function useNotes(first: string | null) {
     try {
       const note = await fetchNote(id);
       if (asked.current === ask) {
-        books.reveal(note.notebookId);
+        books.reveal(placeOf(note));
         show(note);
       }
     } catch {
@@ -273,18 +310,47 @@ export function useNotes(first: string | null) {
     }
   };
 
-  /** Starts a Note in the Notebook being viewed. */
-  const startNote = () => {
+  /** Starts a Note in the Notebook being viewed; in the Journal, today's Entry. */
+  const startNote = (today: LocalDate) => {
+    if (books.viewing === JOURNAL) {
+      todaysEntry(today);
+      return;
+    }
     setMessage(null);
     const note = current.current;
-    if (note !== null && isBlank(note)) {
+    if (note !== null && isBlank(note) && note.day === null) {
       if (note.notebookId !== books.viewing) {
         void books.put(note.id, note.notebookId, books.viewing);
       }
       return;
     }
     close();
-    show({ id: crypto.randomUUID(), title: "", body: "", notebookId: books.viewing });
+    show({ id: crypto.randomUUID(), title: "", body: "", notebookId: books.viewing, day: null });
+  };
+
+  /**
+   * Opens today's Entry, or starts it, titled with the date. If another Note
+   * already has that title, offers to open that one instead.
+   */
+  const todaysEntry = (today: LocalDate) => {
+    setMessage(null);
+    books.view(JOURNAL);
+    if (current.current?.day === today) {
+      return;
+    }
+    const entry = notes?.find((note) => note.day === today);
+    if (entry !== undefined) {
+      void openNote(entry.id);
+      return;
+    }
+    const title = entryTitle(today);
+    const titled = notes?.find((note) => titleKey(note.title) === titleKey(title));
+    if (titled !== undefined) {
+      setTitledToday(titled);
+      return;
+    }
+    close();
+    show({ id: crypto.randomUUID(), title, body: "", notebookId: null, day: today });
   };
 
   /**
@@ -305,6 +371,7 @@ export function useNotes(first: string | null) {
       title: cleanTitle(linked),
       body: "",
       notebookId: startIn,
+      day: null,
     };
     books.reveal(startIn);
     show(note);
@@ -320,14 +387,18 @@ export function useNotes(first: string | null) {
     }
     const note = { ...current.current, body };
     current.current = note;
-    noteDrafts.write(note.id, { body, startIn: note.notebookId });
+    noteDrafts.write(note.id, {
+      body,
+      ...(note.day === null ? { startIn: note.notebookId } : { startOn: note.day }),
+    });
     list(note);
   };
 
   const changeTitle = (typed: string) => {
     setClash(null);
     const title = cleanTitle(typed);
-    if (current.current === null || title === current.current.title) {
+    // An Entry's title is its day.
+    if (current.current === null || current.current.day !== null || title === current.current.title) {
       return;
     }
     const note = { ...current.current, title };
@@ -392,7 +463,7 @@ export function useNotes(first: string | null) {
       const restored = await restoreNote(snapshot);
       setMessage(null);
       close();
-      books.reveal(restored.notebookId);
+      books.reveal(placeOf(restored));
       show(restored);
     } catch {
       // The snapshot is all that is left of the Note, so it can be tried again.
@@ -417,10 +488,13 @@ export function useNotes(first: string | null) {
     opening,
     clash,
     message,
+    // Offered only while the Journal is viewed.
+    titledToday: books.viewing === JOURNAL ? titledToday : null,
     undoable,
     backlinks: linkedFrom !== null && linkedFrom.id === open?.id ? linkedFrom.links : [],
     openNote,
     startNote,
+    todaysEntry,
     followLink,
     changeBody,
     changeTitle,
@@ -433,17 +507,18 @@ export function useNotes(first: string | null) {
 /** A Note as last typed: text still waiting to be saved wins over what is stored. */
 async function fetchNote(id: string): Promise<OpenNote> {
   try {
-    const { title, body, notebookId } = await loadNote(id);
+    const { title, body, notebookId, day } = await loadNote(id);
     const unsaved = noteDrafts.unsaved(id);
-    return { id, title: unsaved?.title ?? title, body: unsaved?.body ?? body, notebookId };
+    return { id, title: unsaved?.title ?? title, body: unsaved?.body ?? body, notebookId, day };
   } catch (error) {
     const unsaved = noteDrafts.unsaved(id);
     if (unsaved === undefined) {
       throw error;
     }
     // A new Note whose first save has not worked yet is only here.
-    const { title = "", body = "", startIn = null } = unsaved;
-    return { id, title, body, notebookId: startIn };
+    const { body = "", startIn = null, startOn = null } = unsaved;
+    const title = startOn === null ? (unsaved.title ?? "") : entryTitle(startOn);
+    return { id, title, body, notebookId: startIn, day: startOn };
   }
 }
 
@@ -458,3 +533,6 @@ async function leave({ id, body }: OpenNote): Promise<void> {
     await discardEmptyNote(id).catch(() => {});
   }
 }
+
+/** Entries by day, the latest first. */
+const byDay = (a: NoteListing, b: NoteListing) => (b.day ?? "").localeCompare(a.day ?? "");

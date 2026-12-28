@@ -1,9 +1,11 @@
-import { and, asc, desc, eq, isNotNull, like, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, like, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
+import { isLocalDate, type LocalDate } from "@/tasks/local-date";
 import { notebooks, notes } from "@/db/schema";
 import { isBlank } from "./blank";
 import type { ExportedNote } from "./export-names";
 import { firstLine } from "./first-line";
+import { entryTitle, JOURNAL } from "./journal";
 import { lineLinkingTo, renameLinks } from "./links";
 import { searchIn, type Found } from "./search";
 import { cleanTitle, freeTitle, titleKey } from "./titles";
@@ -26,6 +28,8 @@ export type Note = {
   body: string;
   /** The Notebook it is in, or null for none. */
   notebookId: string | null;
+  /** The day it is the Entry for, in the Journal; null for any other Note. */
+  day: LocalDate | null;
   /** When the owner last changed it, as an ISO instant. */
   editedAt: string;
 };
@@ -43,8 +47,15 @@ export type FoundNote = NoteListing & { found: Found };
  * What to change in a Note; what is left out stays as it is. `startIn` is the
  * Notebook the Note joins if this write starts it, and means nothing after
  * that: a stored Note changes Notebook only by being moved (notebooks.ts).
+ * `startOn` instead makes the Note it starts the Entry for that day, titled
+ * with the date and in the Journal.
  */
-export type NoteChanges = { title?: string; body?: string; startIn?: string | null };
+export type NoteChanges = {
+  title?: string;
+  body?: string;
+  startIn?: string | null;
+  startOn?: LocalDate;
+};
 
 /**
  * A rename that rewrote Links, with what `undoRename` needs to take it back:
@@ -90,11 +101,17 @@ export class TitleTakenError extends Error {
   }
 }
 
-function toNote({ id, title, body, notebookId, updatedAt }: Row): Note {
-  return { id, title, body, notebookId, editedAt: updatedAt.toISOString() };
+function toNote({ id, title, body, notebookId, journalDay, updatedAt }: Row): Note {
+  return { id, title, body, notebookId, day: journalDay, editedAt: updatedAt.toISOString() };
 }
 
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** A Note with something in it; one without is about to be thrown away (blank.ts). */
+const kept = or(
+  ne(sql`trim(${notes.body})`, ""),
+  and(ne(notes.title, ""), isNull(notes.journalDay)),
+);
 
 /**
  * The Notes, most recently edited first; only the first `limit` if given. One
@@ -106,7 +123,8 @@ export async function list(limit?: number): Promise<NoteListing[]> {
 }
 
 /**
- * Every Note with something in it, oldest first, with its Notebook's name:
+ * Every Note with something in it, oldest first, with its Notebook's name,
+ * or "Journal" for an Entry:
  * what an export holds (issue #62). Oldest first keeps "Untitled 1" the same
  * Note from one export to the next.
  */
@@ -116,39 +134,55 @@ export async function everyNote(): Promise<ExportedNote[]> {
       title: notes.title,
       body: notes.body,
       notebook: notebooks.name,
+      day: notes.journalDay,
       editedAt: notes.updatedAt,
     })
     .from(notes)
     .leftJoin(notebooks, eq(notes.notebookId, notebooks.id))
-    .where(or(ne(notes.title, ""), ne(sql`trim(${notes.body})`, "")))
+    .where(kept)
     .orderBy(asc(notes.createdAt), asc(notes.seq));
-  return rows;
+  // No Notebook may be called Journal (notebook-names.ts), so its folder is the Entries' own.
+  return rows.map(({ day, notebook, ...note }) => ({
+    ...note,
+    notebook: day === null ? notebook : "Journal",
+  }));
 }
 
+/** The Notes in a Notebook, or the Entries for JOURNAL, or every Note for null. */
 const listed = (notebookId: string | null = null) =>
   getDb()
     .select()
     .from(notes)
     .where(
       and(
-        or(ne(notes.title, ""), ne(sql`trim(${notes.body})`, "")),
-        notebookId === null ? undefined : eq(notes.notebookId, notebookId),
+        kept,
+        notebookId === null
+          ? undefined
+          : notebookId === JOURNAL
+            ? isNotNull(notes.journalDay)
+            : eq(notes.notebookId, notebookId),
       ),
     )
-    .orderBy(desc(notes.updatedAt), desc(notes.seq));
+    // The Journal lists Entries by day, the latest first.
+    .orderBy(
+      ...(notebookId === JOURNAL ? [desc(notes.journalDay)] : []),
+      desc(notes.updatedAt),
+      desc(notes.seq),
+    );
 
 const toListing = (row: Row): NoteListing => ({
   id: row.id,
   title: row.title,
   firstLine: firstLine(row.body),
   notebookId: row.notebookId,
+  day: row.journalDay,
   editedAt: row.updatedAt.toISOString(),
 });
 
 /**
  * The Notes that hold `query`, ignoring case: those with it in the title
  * first, then the rest, each most recently edited first. Looks in one
- * Notebook, or in every Note for null.
+ * Notebook, in the Journal for JOURNAL, or in every Note for null.
  */
 export async function search(query: string, notebookId: string | null): Promise<FoundNote[]> {
   return searchIn(await listed(notebookId), query).map(({ note, found }) => ({
@@ -182,9 +216,23 @@ export async function write(id: string, changes: NoteChanges): Promise<Written> 
     throw new Error(`Not a Note id: ${id}`);
   }
   const [before] = await getDb().select().from(notes).where(eq(notes.id, id));
-  const title = changes.title === undefined ? (before?.title ?? "") : cleanTitle(changes.title);
+  const day =
+    before === undefined
+      ? changes.startOn === undefined
+        ? null
+        : await freeDay(changes.startOn)
+      : before.journalDay;
+  const title =
+    before === undefined && day !== null
+      ? entryTitle(day)
+      : changes.title === undefined
+        ? (before?.title ?? "")
+        : cleanTitle(changes.title);
   const body = changes.body ?? before?.body ?? "";
-  if (before === undefined && isBlank({ title, body })) {
+  if (before?.journalDay != null && title !== before.title) {
+    throw new Error("An Entry's title is its day, so it can't be changed.");
+  }
+  if (before === undefined && isBlank({ title, body, day })) {
     return { note: null, renamed: null };
   }
   if (before !== undefined && before.title === title && before.body === body) {
@@ -200,10 +248,18 @@ export async function write(id: string, changes: NoteChanges): Promise<Written> 
   };
   try {
     return await getDb().transaction(async (tx) => {
-      const notebookId = await existingNotebook(changes.startIn ?? null, tx);
+      const notebookId = day === null ? await existingNotebook(changes.startIn ?? null, tx) : null;
       await tx
         .insert(notes)
-        .values({ id, ...titleColumns(title), body, notebookId, createdAt: now, updatedAt: now })
+        .values({
+          id,
+          ...titleColumns(title),
+          body,
+          notebookId,
+          journalDay: day,
+          createdAt: now,
+          updatedAt: now,
+        })
         .onConflictDoUpdate({ target: notes.id, set });
       const from = before?.title ?? "";
       const linking =
@@ -220,6 +276,18 @@ export async function write(id: string, changes: NoteChanges): Promise<Written> 
     const free = freeTitle(title, taken);
     throw title !== "" && free !== title ? new TitleTakenError(title, free) : error;
   }
+}
+
+/**
+ * `day` if its Entry can be started: the day has none yet, and no other Note
+ * has its title. Otherwise null, and what is written is kept as a plain Note.
+ */
+async function freeDay(day: LocalDate): Promise<LocalDate | null> {
+  const [taken] = await getDb()
+    .select({ id: notes.id })
+    .from(notes)
+    .where(or(eq(notes.journalDay, day), eq(notes.titleKey, titleKey(entryTitle(day)))));
+  return taken === undefined ? day : null;
 }
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -346,18 +414,25 @@ export { deleteNote as delete };
 
 /**
  * Puts a deleted Note back from its snapshot, under a free title if another
- * Note took its title meanwhile, and in no Notebook if its own is gone. The snapshot may have travelled through the
+ * Note took its title meanwhile, and in no Notebook if its own is gone. An
+ * Entry whose day has another Entry by then comes back as a plain Note. The snapshot may have travelled through the
  * browser, so it is checked like any other input.
  */
 export async function restore(snapshot: NoteSnapshot): Promise<Note> {
   const checked = checkSnapshot(snapshot);
   const title =
     checked.title === "" ? "" : freeTitle(checked.title, await otherTitles(checked.id));
+  // An Entry whose day or title was taken meanwhile comes back as a plain Note.
+  const day =
+    checked.journalDay !== null && title === checked.title
+      ? await freeDay(checked.journalDay)
+      : null;
   const [restored] = await getDb()
     .insert(notes)
     .values({
       ...checked,
       ...titleColumns(title),
+      journalDay: day,
       notebookId: await existingNotebook(checked.notebookId, getDb()),
     })
     .returning();
@@ -365,8 +440,9 @@ export async function restore(snapshot: NoteSnapshot): Promise<Note> {
 }
 
 function checkSnapshot(snapshot: NoteSnapshot) {
-  const { id, seq, title, body, notebookId, createdAt, updatedAt } = snapshot;
+  const { id, seq, title, body, notebookId, journalDay, createdAt, updatedAt } = snapshot;
   if (
+    !(journalDay === null || isLocalDate(journalDay)) ||
     typeof id !== "string" ||
     !UUID.test(id) ||
     !Number.isSafeInteger(seq) ||
@@ -378,13 +454,22 @@ function checkSnapshot(snapshot: NoteSnapshot) {
   ) {
     throw new Error("Not a Note snapshot.");
   }
-  return { id, seq, title: cleanTitle(title), body, notebookId, createdAt, updatedAt };
+  return {
+    id,
+    seq,
+    title: cleanTitle(title),
+    body,
+    notebookId,
+    journalDay,
+    createdAt,
+    updatedAt,
+  };
 }
 
-/** Throws a Note away if it has no title and no body, as when the owner leaves it empty. */
+/** Throws a Note away if nothing is left in it (blank.ts), as when the owner leaves it empty. */
 export async function discardIfEmpty(id: string): Promise<void> {
   const [row] = await getDb().select().from(notes).where(eq(notes.id, id));
-  if (row !== undefined && isBlank(row)) {
+  if (row !== undefined && isBlank({ ...row, day: row.journalDay })) {
     await getDb().delete(notes).where(eq(notes.id, id));
   }
 }
