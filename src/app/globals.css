@@ -61,14 +61,16 @@
 /*
  * The nexo palette (CODING_STANDARDS.md, "Design language"): warm paper, one
  * layout, two palettes. :root is Daybook paper (light), .dark is Ink, the
- * default. Themes change colours only, never layout. Text tokens (foreground,
+ * default. .light sets Daybook paper inside a dark page (the Settings sheet's
+ * picture of a light page). Themes change colours only, never layout. Text tokens (foreground,
  * muted-foreground, faint, link) stay at 4.5:1 or more on the background;
  * src/test/palette-contrast.test.ts checks it. mark and mark-faint are for
  * ink marks (checkbox rings), never text. ink-stroke draws the .ink-strike
  * line in the foreground colour; a data URI cannot read a variable, so its
  * stroke colour repeats --foreground and must change with it.
  */
-:root {
+:root,
+.light {
   --background: #f4f0e8;
   --foreground: #24211c;
   --muted-foreground: #6b655a;

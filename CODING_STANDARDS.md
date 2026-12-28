@@ -33,8 +33,8 @@ New UI follows these rules, and review treats a departure from them as a defect.
 
 - **Warm paper, not UI grey. One layout, two palettes.** Dark is Ink (warm near-black
   ground, warm off-white text) and is the default on first open; light is Daybook paper
-  (cream ground, near-black warm text, warm brown links). The theme toggle switches
-  them and remembers the choice. Themes change colours only, never layout.
+  (cream ground, near-black warm text, warm brown links). Light or dark is one of the
+  user's Settings (the Settings sheet), kept with the account. Themes change colours only, never layout.
 - **Colours are theme tokens.** Use the tokens in `src/app/globals.css`
   (`background`, `foreground`, `muted-foreground`, `faint`, `link`, `link-hover`,
   `mark`, `mark-faint`, `checklist`, plus the shadcn set), never a one-off colour

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Inter_Tight, Lilex, Newsreader } from "next/font/google";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { WelcomeAnimation } from "@/components/welcome-animation";
 import { BEFORE_PAINT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
@@ -36,7 +35,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    // Dark by default; BEFORE_PAINT_SCRIPT may switch the class before paint,
+    // Dark by default; BEFORE_PAINT_SCRIPT may switch the class before paint
+    // from this browser's copy of light or dark (the Settings sheet keeps it),
     // so the server and client class lists can differ.
     <html
       lang="en"
@@ -47,9 +47,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: BEFORE_PAINT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
-        <div className="fixed top-3 right-4 z-50">
-          <ThemeToggle />
-        </div>
         <WelcomeAnimation />
         {children}
       </body>

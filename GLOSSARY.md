@@ -72,6 +72,10 @@ _Avoid_: Widget, card, tile, window
 A Panel the user has pushed off the edge of the window, leaving only a slip at that edge that peeks out on hover; clicking it makes that feature the Focus, and dragging it back in makes it a Panel again.
 _Avoid_: Hidden, minimised, collapsed, docked
 
+**Settings**:
+The user's choices about nexo as a whole or how a feature behaves, such as light or dark and the day the week starts on; they follow the user to every device. Things the user adds to a feature, such as a Subscription, live in that feature instead. Settings is never the Focus or a Panel.
+_Avoid_: Preferences, options, configuration
+
 **Assistant**:
 The AI the user chats with, in its Panel or as the Focus; the default Focus whenever nexo is opened.
 _Avoid_: Chatbot, bot, AI

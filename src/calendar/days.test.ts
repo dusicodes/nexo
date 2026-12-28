@@ -23,6 +23,13 @@ describe("startOfWeek", () => {
     expect(startOfWeek("2026-11-29")).toBe("2026-11-23"); // Sunday ends the week
     expect(startOfWeek("2027-01-01")).toBe("2026-12-28");
   });
+
+  it("is the Sunday on or before the day when weeks start on Sunday", () => {
+    expect(startOfWeek("2026-11-26", "sunday")).toBe("2026-11-22"); // Thursday
+    expect(startOfWeek("2026-11-29", "sunday")).toBe("2026-11-29"); // Sunday starts the week
+    expect(startOfWeek("2026-11-28", "sunday")).toBe("2026-11-22"); // Saturday ends it
+    expect(startOfWeek("2027-01-01", "sunday")).toBe("2026-12-27");
+  });
 });
 
 describe("shownDays", () => {
@@ -36,6 +43,12 @@ describe("shownDays", () => {
       "2026-11-28",
       "2026-11-29",
     ]);
+  });
+
+  it("shows Sunday to Saturday when weeks start on Sunday", () => {
+    const days = shownDays("week", "2026-11-26", "sunday");
+    expect(days[0]).toBe("2026-11-22");
+    expect(days[6]).toBe("2026-11-28");
   });
 
   it("shows just the day in Day view", () => {
