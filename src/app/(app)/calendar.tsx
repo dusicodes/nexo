@@ -12,7 +12,7 @@ import {
 import { dayAgenda, type AgendaEntry } from "@/calendar/agenda";
 import { NEXO_CALENDAR_ID, NEXO_COLOUR, type CalendarColour } from "@/calendar/colours";
 import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
-import { repeatOf, type Repeat } from "@/calendar/repeat";
+import { customOf, repeatOf, ruleOfChoice, type RepeatChoice } from "@/calendar/repeat";
 import { wallClockAt } from "@/calendar/zones";
 import type { CalendarEvent, EventTimes, Scope } from "@/events/events";
 import type { ExternalEvent } from "@/calendars/calendars";
@@ -107,14 +107,20 @@ export function Calendar() {
     kind === "nexo" ? event.day : event.allDay ? event.day : wallClockAt(Date.parse(event.start), ownZone()).day;
   // The presets' words are for the day an Event first happens on.
   const repeatDay = (item: Movable) => seriesOf(item)?.firstDay ?? dayOf(item);
-  const repeatNow = (item: Movable): Repeat | "custom" => {
+  const repeatNow = (item: Movable): "none" | "preset" | "custom" | "unknown" => {
     const series = seriesOf(item);
-    return series === null ? "none" : series.rule === null ? "custom" : repeatOf(series.rule, repeatDay(item));
+    if (series === null) {
+      return "none";
+    }
+    if (series.rule === null) {
+      return "unknown";
+    }
+    const preset = repeatOf(series.rule, repeatDay(item));
+    return preset !== "custom" ? "preset" : customOf(series.rule, repeatDay(item)) === null ? "unknown" : "custom";
   };
-  const chooseRepeat = (item: Movable, repeat: Repeat) => {
+  const chooseRepeat = (item: Movable, repeat: RepeatChoice) => {
     setRepeating(null);
-    const now = repeatNow(item);
-    if (repeat === now) {
+    if (ruleOfChoice(repeat, repeatDay(item)) === (seriesOf(item)?.rule ?? null)) {
       return;
     }
     if (repeat === "none") {
@@ -156,9 +162,9 @@ export function Calendar() {
         : item.kind === "google"
           ? `Delete “${item.event.title}” from Google · ${nameOf(item.event.calendarId)}:`
           : `Delete “${item.event.title}”:`;
-  // A custom repeat's days cannot be worked out again, so all of its occurrences only change time.
+  // A rule nexo cannot read cannot be worked out again for other days, so all of its occurrences only change time.
   const onlyThis = (change: NonNullable<typeof scoping>) =>
-    change.change.kind === "move" && change.change.times.day !== dayOf(change.item) && repeatNow(change.item) === "custom";
+    change.change.kind === "move" && change.change.times.day !== dayOf(change.item) && repeatNow(change.item) === "unknown";
   const nameOf = (calendarId: string) =>
     calendars.calendars?.find((calendar) => calendar.id === calendarId)?.name ?? "Google";
   const placeOf = (calendarId: string) =>
@@ -217,7 +223,7 @@ export function Calendar() {
   // The Calendar the new Event goes to: the Default calendar unless the owner picks another for it.
   const [draftCalendar, setDraftCalendar] = useState<string>(NEXO_CALENDAR_ID);
   // How the new Event repeats.
-  const [draftRepeat, setDraftRepeat] = useState<Repeat>("none");
+  const [draftRepeat, setDraftRepeat] = useState<RepeatChoice>("none");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const { drag, pressHours, pressEvent, pressTask } = useEventDrag({
     onDraw: (times) => {
@@ -403,7 +409,7 @@ export function Calendar() {
         <div
           role="group"
           aria-label="Where the new Event goes and how it repeats"
-          className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-serif text-sm text-muted-foreground italic"
+          className="relative mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-serif text-sm text-muted-foreground italic"
         >
           {draftTargets.length > 1 ? (
             <>
@@ -427,7 +433,7 @@ export function Calendar() {
           <span aria-hidden="true">·</span>
           <RepeatPicker
             label="How the new Event repeats"
-            value={draftRepeat}
+            rule={ruleOfChoice(draftRepeat, draft.day)}
             day={draft.day}
             keepsTitle
             onChoose={(repeat) => {
@@ -454,7 +460,7 @@ export function Calendar() {
             This event
           </button>
           {onlyThis(scoping) ? (
-            <span>A custom repeat keeps its days, so only this one can move to another day.</span>
+            <span>Its repeat came from Google and keeps its days, so only this one can move to another day.</span>
           ) : (
             <button
               type="button"
@@ -478,12 +484,13 @@ export function Calendar() {
         <div
           role="group"
           aria-label="How an Event repeats"
-          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-serif text-sm text-muted-foreground italic"
+          className="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-serif text-sm text-muted-foreground italic"
         >
           <span>“{repeating.event.title}”</span>
           <RepeatPicker
             label="How it repeats"
-            value={repeatNow(repeating)}
+            rule={seriesOf(repeating)?.rule ?? null}
+            repeats={seriesOf(repeating) !== null}
             day={repeatDay(repeating)}
             onChoose={(repeat) => chooseRepeat(repeating, repeat)}
           />

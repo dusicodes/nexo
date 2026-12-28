@@ -2,7 +2,7 @@
 
 import * as calendars from "@/calendars/calendars";
 import type { EventTimes, Scope } from "@/events/events";
-import { REPEATS, type Repeat } from "@/calendar/repeat";
+import type { RepeatChoice } from "@/calendar/repeat";
 import type { CalendarColour } from "@/calendar/colours";
 import { requireSession } from "./require-session";
 
@@ -105,13 +105,6 @@ function checkScope(scope: unknown): Scope {
   return scope;
 }
 
-function checkRepeat(repeat: unknown): Repeat {
-  if (!REPEATS.includes(repeat as Repeat)) {
-    throw new Error(`Not a repeat nexo offers: ${String(repeat)}`);
-  }
-  return repeat as Repeat;
-}
-
 function checkZone(zone: unknown): string {
   checkText(zone, "A time zone");
   try {
@@ -182,14 +175,14 @@ export async function deleteOwnedGoogleEvent(
 }
 
 /**
- * Makes a Google Event the owner organises, all of its occurrences, repeat by
- * a preset of the Repeat menu, or stop repeating. `confirmed` says the owner
+ * Makes a Google Event the owner organises, all of its occurrences, repeat as
+ * the Repeat menu chose, or stop repeating. `confirmed` says the owner
  * confirmed stopping a repeat, which deletes every occurrence but the first.
  */
 export async function setGoogleEventRepeat(
   calendarId: string,
   googleEventId: string,
-  repeat: Repeat,
+  repeat: RepeatChoice,
   zone: string,
   confirmed: boolean,
 ): Promise<void> {
@@ -199,7 +192,8 @@ export async function setGoogleEventRepeat(
   await calendars.setGoogleRepeat({
     calendarId,
     googleEventId,
-    repeat: checkRepeat(repeat),
+    // The Calendars module refuses anything but a preset or a well-formed custom repeat.
+    repeat,
     zone: checkZone(zone),
     confirmed: confirmed === true,
   });
@@ -251,7 +245,7 @@ export async function addEventToGoogle(
   title: string,
   times: EventTimes,
   zone: string,
-  repeat: Repeat = "none",
+  repeat: RepeatChoice = "none",
 ): Promise<calendars.ExternalEvent> {
   await requireSession();
   checkText(calendarId, "An id");
@@ -264,6 +258,6 @@ export async function addEventToGoogle(
     title,
     times: { day: times.day, start: times.start, end: times.end },
     zone: checkZone(zone),
-    repeat: checkRepeat(repeat),
+    repeat,
   });
 }

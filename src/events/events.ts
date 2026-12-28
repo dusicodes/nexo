@@ -5,15 +5,14 @@ import { addDays } from "@/calendar/days";
 import {
   daysBetween,
   isOccurrence,
-  occurrences,
-  REPEATS,
-  ruleAfterMove,
+  isRepeatChoice,
   isRepeatRule,
-  repeatOf,
-  ruleFor,
+  occurrences,
+  ruleAfterMove,
+  ruleOfChoice,
   shiftExceptions,
   type Exception,
-  type Repeat,
+  type RepeatChoice,
   type RepeatRule,
 } from "@/calendar/repeat";
 import { isSameDaySpan, type WallClockTime } from "@/calendar/times";
@@ -111,9 +110,9 @@ function checkTimes(times: EventTimes): EventTimes {
 type EventRow = typeof events.$inferSelect;
 
 /**
- * Thrown when every occurrence of an Event with a custom repeat (one made in
- * Google, every two weeks, say) would move to another day: its rule cannot
- * be worked out again for the new days. Its start and end can still change.
+ * Thrown when every occurrence of an Event would move to another day but its
+ * rule is one nexo cannot read (one made in Google with BYSETPOS, say), so its
+ * days cannot be worked out again. Its start and end can still change.
  */
 export class CannotMoveSeriesError extends Error {
   constructor(id: string) {
@@ -122,7 +121,7 @@ export class CannotMoveSeriesError extends Error {
   }
 }
 
-/** Thrown when a repeat is not one of the Repeat menu's presets. */
+/** Thrown when a repeat is not one of the Repeat menu's presets or a well-formed custom repeat. */
 export class UnknownRepeatError extends Error {
   constructor(repeat: unknown) {
     super(`Not a repeat nexo offers: ${String(repeat)}`);
@@ -130,11 +129,12 @@ export class UnknownRepeatError extends Error {
   }
 }
 
-function checkRepeat(repeat: unknown): Repeat {
-  if (!REPEATS.includes(repeat as Repeat)) {
-    throw new UnknownRepeatError(repeat);
+/** The rule a choice of the Repeat menu makes for an Event first on `day`; refuses anything else. */
+function ruleOf(choice: unknown, day: LocalDate): RepeatRule | null {
+  if (!isRepeatChoice(choice, day)) {
+    throw new UnknownRepeatError(JSON.stringify(choice));
   }
-  return repeat as Repeat;
+  return ruleOfChoice(choice, day);
 }
 
 const exceptionsOf = (row: EventRow): Exception[] => JSON.parse(row.exceptions) as Exception[];
@@ -194,10 +194,10 @@ async function target(id: string): Promise<{ row: EventRow; originalDay: LocalDa
   return { row: found, originalDay };
 }
 
-/** Adds an Event, repeating by one of the Repeat menu's presets (none by default). */
-export async function add(event: Omit<CalendarEvent, "id" | "series"> & { repeat?: Repeat }): Promise<CalendarEvent> {
+/** Adds an Event, repeating as the Repeat menu chose (not at all by default). */
+export async function add(event: Omit<CalendarEvent, "id" | "series"> & { repeat?: RepeatChoice }): Promise<CalendarEvent> {
   const times = checkTimes(event);
-  const values = { title: cleanTitle(event.title), ...times, rule: ruleFor(checkRepeat(event.repeat ?? "none"), times.day) };
+  const values = { title: cleanTitle(event.title), ...times, rule: ruleOf(event.repeat ?? "none", times.day) };
   const [created] = await getDb().insert(events).values(values).returning();
   return shown(created, created.day, created.day)[0] ?? toCalendarEvent(created);
 }
@@ -340,39 +340,33 @@ export async function reschedule(id: string, times: EventTimes, scope: Scope = "
     await update(found.id, { exceptions: withException(found, originalDay, (exception) => ({ ...exception, times: checked })) });
     return reread(id, checked.day);
   }
-  if (moved(found, originalDay, checked) && repeatOf(found.rule, found.day) === "custom") {
-    // A custom rule's days cannot be worked out again for another first day.
-    throw new CannotMoveSeriesError(id);
-  }
   const shownDay = exceptionsOf(found).find((exception) => exception.day === originalDay)?.times?.day ?? originalDay;
   const days = daysBetween(shownDay, checked.day);
   const firstDay = addDays(found.day, days);
+  const rule = ruleAfterMove(found.rule!, found.day, firstDay);
+  if (rule === null) {
+    throw new CannotMoveSeriesError(id);
+  }
   await update(found.id, {
     day: firstDay,
     start: checked.start,
     end: checked.end,
-    rule: ruleAfterMove(found.rule!, found.day, firstDay),
+    rule,
     exceptions: JSON.stringify(shiftExceptions(exceptionsOf(found), days)),
   });
   return reread(`${found.id}/${addDays(originalDay, days)}`, checked.day);
 }
 
-/** True when moving an occurrence to `times` takes it to another day than the one it is shown on. */
-function moved(found: EventRow, originalDay: LocalDate, times: EventTimes): boolean {
-  const shownDay = exceptionsOf(found).find((exception) => exception.day === originalDay)?.times?.day ?? originalDay;
-  return shownDay !== times.day;
-}
-
 /**
- * Makes an Event repeat by one of the Repeat menu's presets, or stop
- * repeating ("none"), for the whole series. The rule is worked out from the
- * series' first day. An Event that stops repeating keeps only its first
+ * Makes an Event repeat as the Repeat menu chose (a preset or a custom
+ * repeat), or stop repeating ("none"), for the whole series. The rule is
+ * worked out from the series' first day. An Event that stops repeating keeps only its first
  * occurrence; one whose rule changes loses its changed occurrences, which
  * may no longer fall on its days.
  */
-export async function setRepeat(id: string, repeat: Repeat): Promise<CalendarEvent> {
+export async function setRepeat(id: string, repeat: RepeatChoice): Promise<CalendarEvent> {
   const found = await row(parseId(id).eventId);
-  const rule = ruleFor(checkRepeat(repeat), found.day);
+  const rule = ruleOf(repeat, found.day);
   if (rule !== found.rule) {
     await update(found.id, { rule, exceptions: "[]" });
   }

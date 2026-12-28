@@ -264,22 +264,57 @@ describe("Events", () => {
       await expect(events.rename(`${id}/2026-12-16`, "Swim", "this")).rejects.toBeInstanceOf(events.EventNotFoundError);
     });
 
-    it("keeps a custom rule's series on its days: its times change, its days do not", async () => {
-      const event = await events.addStored({
+    it("moves a custom repeat's series to other days, its weekdays following", async () => {
+      const event = await events.add({
         title: "Seminar",
         day: "2026-12-08",
         start: "10:00",
         end: "11:00",
-        rule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU",
+        repeat: { kind: "custom", every: 2, unit: "week", weekdays: ["TU"], monthly: "date", ends: { kind: "after", times: 3 } },
+      });
+      const id = event.series!.id;
+      expect(event.series!.rule).toBe("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;COUNT=3");
+      expect((await shown("2026-12-07", "2027-01-31")).map((shown) => shown.day)).toEqual([
+        "2026-12-08",
+        "2026-12-22",
+        "2027-01-05",
+      ]);
+
+      await events.reschedule(`${id}/2026-12-22`, { day: "2026-12-23", start: "12:00", end: "13:00" }, "all");
+      expect((await shown("2026-12-07", "2027-01-31")).map((shown) => shown.day)).toEqual([
+        "2026-12-09",
+        "2026-12-23",
+        "2027-01-06",
+      ]);
+    });
+
+    it("refuses a malformed custom repeat", async () => {
+      await expect(
+        events.add({
+          title: "Seminar",
+          day: "2026-12-08",
+          start: "10:00",
+          end: "11:00",
+          repeat: { kind: "custom", every: 0, unit: "week", weekdays: ["TU"], monthly: "date", ends: { kind: "never" } },
+        }),
+      ).rejects.toBeInstanceOf(events.UnknownRepeatError);
+    });
+
+    it("keeps a series with a rule nexo cannot read on its days: its times change, its days do not", async () => {
+      const event = await events.addStored({
+        title: "Review",
+        day: "2026-12-29",
+        start: "10:00",
+        end: "11:00",
+        rule: "FREQ=MONTHLY;BYDAY=TU;BYSETPOS=-1",
         exceptions: [],
       });
       const id = event.series!.id;
-      expect((await shown("2026-12-07", "2026-12-27")).map((shown) => shown.day)).toEqual(["2026-12-08", "2026-12-22"]);
 
-      await events.reschedule(`${id}/2026-12-22`, { day: "2026-12-22", start: "12:00", end: "13:00" }, "all");
-      expect((await shown()).map((shown) => shown.start)).toEqual(["12:00"]);
+      await events.reschedule(`${id}/2026-12-29`, { day: "2026-12-29", start: "12:00", end: "13:00" }, "all");
+      expect((await shown("2026-12-28", "2027-01-03")).map((shown) => shown.start)).toEqual(["12:00"]);
       await expect(
-        events.reschedule(`${id}/2026-12-22`, { day: "2026-12-23", start: "12:00", end: "13:00" }, "all"),
+        events.reschedule(`${id}/2026-12-29`, { day: "2026-12-30", start: "12:00", end: "13:00" }, "all"),
       ).rejects.toBeInstanceOf(events.CannotMoveSeriesError);
     });
   });

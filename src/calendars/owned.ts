@@ -1,6 +1,14 @@
 import { BlankEventTitleError, CannotMoveSeriesError, InvalidEventTimeError, type EventTimes, type Scope } from "@/events/events";
 import { fromGoogle, nexoTimesFromGoogle, ruleOf } from "@/calendar/google-events";
-import { daysBetween, repeatOf, ruleAfterMove, ruleFor, type Repeat } from "@/calendar/repeat";
+import {
+  daysBetween,
+  fromGoogleRule,
+  isRepeatChoice,
+  ruleAfterMove,
+  ruleOfChoice,
+  toGoogleRule,
+  type RepeatChoice,
+} from "@/calendar/repeat";
 import { isSameDaySpan } from "@/calendar/times";
 import { addDays } from "@/calendar/days";
 import { isLocalDate } from "@/tasks/local-date";
@@ -24,11 +32,22 @@ export type ExternalEvent = OutsideEvent & { calendarId: string };
  * "all", for the repeating Event itself.
  */
 
-/** Google's rule lines for a preset on its first day; none for "none". */
-const recurrenceFor = (repeat: Repeat, day: string): string[] => {
-  const rule = ruleFor(repeat, day);
-  return rule === null ? [] : [`RRULE:${rule}`];
-};
+/** Thrown when a repeat is not one of the Repeat menu's presets or a well-formed custom repeat. */
+export class InvalidRepeatError extends Error {
+  constructor() {
+    super("Not a repeat nexo offers.");
+    this.name = "InvalidRepeatError";
+  }
+}
+
+/** Google's rule lines for a choice of the Repeat menu on its first day, in `zone`; none for "none". */
+function recurrenceFor(repeat: unknown, day: string, zone: string): string[] {
+  if (!isRepeatChoice(repeat, day)) {
+    throw new InvalidRepeatError();
+  }
+  const rule = ruleOfChoice(repeat, day);
+  return rule === null ? [] : [`RRULE:${toGoogleRule(rule, zone)}`];
+}
 
 /** Refreshes the cached occurrences of a repeating Event (or the Event made to repeat) from Google. */
 async function refreshSeries(calendarId: string, bearer: string, googleCalendarId: string, seriesId: string) {
@@ -51,7 +70,7 @@ export async function addGoogleEvent(input: {
   title: string;
   times: EventTimes;
   zone: string;
-  repeat?: Repeat;
+  repeat?: RepeatChoice;
   /** Rule lines to write as they are, as moving a repeating Event does; takes the place of `repeat`. */
   recurrence?: string[];
 }): Promise<ExternalEvent> {
@@ -62,7 +81,7 @@ export async function addGoogleEvent(input: {
   if (!isLocalDate(input.times.day) || !isSameDaySpan(input.times.start, input.times.end)) {
     throw new InvalidEventTimeError(input.times);
   }
-  const recurrence = input.recurrence ?? recurrenceFor(input.repeat ?? "none", input.times.day);
+  const recurrence = input.recurrence ?? recurrenceFor(input.repeat ?? "none", input.times.day, input.zone);
   const target = await accounts.writer(input.calendarId);
   let created: google.GoogleEvent;
   try {
@@ -157,18 +176,19 @@ async function seriesTimes(
     throw new accounts.NotEditableError(seriesId);
   }
   const days = daysBetween(shown.day, times.day);
-  const rule = ruleOf(series);
-  if (days !== 0 && (rule === null || repeatOf(rule, first.day) === "custom")) {
-    // A custom rule's days cannot be worked out again for another first day.
-    throw new CannotMoveSeriesError(seriesId);
-  }
   const firstDay = addDays(first.day, days);
   const moved = toGoogleTimes({ day: firstDay, start: times.start, end: times.end }, zone);
-  if (days === 0 || rule === null) {
+  if (days === 0) {
     return moved;
   }
+  const rule = ruleOf(series);
+  const after = rule === null ? null : ruleAfterMove(fromGoogleRule(rule, zone), first.day, firstDay);
+  if (after === null) {
+    // A rule nexo cannot read: its days cannot be worked out again for another first day.
+    throw new CannotMoveSeriesError(seriesId);
+  }
   const recurrence = (series.recurrence ?? []).map((line) =>
-    /^RRULE:/i.test(line) ? `RRULE:${ruleAfterMove(rule, first.day, firstDay)}` : line,
+    /^RRULE:/i.test(line) ? `RRULE:${toGoogleRule(after, zone)}` : line,
   );
   return { ...moved, recurrence };
 }
@@ -213,15 +233,15 @@ export async function removeGoogleEvent(input: {
 }
 
 /**
- * Makes a Google Event the owner organises repeat by a preset of the Repeat
- * menu, or stop repeating ("none"), for the whole series; the rule is worked
+ * Makes a Google Event the owner organises repeat as the Repeat menu chose (a
+ * preset or a custom repeat), or stop repeating ("none"), for the whole series; the rule is worked
  * out from its first day. Stopping a repeat leaves only the first occurrence,
  * which deletes the rest in Google, so it needs the owner's confirmation.
  */
 export async function setGoogleRepeat(input: {
   calendarId: string;
   googleEventId: string;
-  repeat: Repeat;
+  repeat: RepeatChoice;
   zone: string;
   confirmed: boolean;
 }): Promise<void> {
@@ -238,10 +258,12 @@ export async function setGoogleRepeat(input: {
       throw new accounts.NotEditableError(seriesId);
     }
     await google.patchEvent(target.bearer, target.googleId, seriesId, {
-      recurrence: recurrenceFor(input.repeat, first.day),
+      recurrence: recurrenceFor(input.repeat, first.day, input.zone),
     });
   } catch (error) {
-    throw error instanceof accounts.NotEditableError ? error : new accounts.GoogleWriteError({ cause: error });
+    throw error instanceof accounts.NotEditableError || error instanceof InvalidRepeatError
+      ? error
+      : new accounts.GoogleWriteError({ cause: error });
   }
   await refreshSeries(input.calendarId, target.bearer, target.googleId, seriesId).catch(() => undefined);
 }

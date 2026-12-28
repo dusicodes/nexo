@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { addDays } from "@/calendar/days";
 import { instantAt } from "@/calendar/zones";
 import type { EventTimes, Scope } from "@/events/events";
-import type { Repeat } from "@/calendar/repeat";
+import type { RepeatChoice } from "@/calendar/repeat";
 import type { CalendarColour } from "@/calendar/colours";
 import { isVisible } from "@/calendar/visibility";
 import { shownOnce } from "@/calendar/duplicates";
@@ -211,7 +211,7 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
       });
     },
     /** Makes a new Event in a Google calendar: it shows at once, then Google is told. */
-    addGoogleEvent: (calendarId: string, title: string, times: EventTimes, repeat: Repeat = "none") => {
+    addGoogleEvent: (calendarId: string, title: string, times: EventTimes, repeat: RepeatChoice = "none") => {
       if (title.trim() === "") {
         return;
       }
@@ -280,7 +280,7 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
      * repeating; `confirmed` says the owner confirmed stopping it. The
      * occurrences show once Google has worked them out.
      */
-    setGoogleRepeat: (event: ExternalEvent, repeat: Repeat, confirmed: boolean) => {
+    setGoogleRepeat: (event: ExternalEvent, repeat: RepeatChoice, confirmed: boolean) => {
       setError(null);
       setGoogleEventRepeat(event.calendarId, googleIdOf(event), repeat, ownZone(), confirmed).then(
         reread,

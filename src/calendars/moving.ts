@@ -2,7 +2,7 @@ import * as events from "@/events/events";
 import type { CalendarEvent } from "@/events/events";
 import { NEXO_CALENDAR_ID } from "@/calendar/colours";
 import { nexoTimesFromGoogle, ruleOf } from "@/calendar/google-events";
-import { isRepeatRule, repeatDays, type Exception } from "@/calendar/repeat";
+import { fromGoogleRule, isRepeatRule, repeatDays, toGoogleRule, type Exception } from "@/calendar/repeat";
 import { wallClockAt } from "@/calendar/zones";
 import { addDays } from "@/calendar/days";
 import * as google from "./google";
@@ -68,7 +68,9 @@ async function fromGoogle(calendarId: string, googleEventId: string, zone: strin
     throw new accounts.GoogleWriteError({ cause: error });
   }
   const first = nexoTimesFromGoogle(series, zone);
-  const rule = ruleOf(series);
+  const written = ruleOf(series);
+  // nexo's own repeats on days, so an UNTIL instant becomes its day in the owner's zone.
+  const rule = written === null ? null : fromGoogleRule(written, zone);
   if (first === null || rule === null || !isRepeatRule(rule)) {
     throw new accounts.NotEditableError(googleEventId);
   }
@@ -167,7 +169,7 @@ export async function moveEvent(input: {
         ? []
         : from.kind === "google" && moving.recurrence !== undefined
           ? [...moving.recurrence.filter((line) => !/^EXDATE/i.test(line)), ...exdates(moving, zone)]
-          : [`RRULE:${moving.rule}`, ...exdates(moving, zone)];
+          : [`RRULE:${toGoogleRule(moving.rule, zone)}`, ...exdates(moving, zone)];
     moved = { kind: "google", event: await addGoogleEvent({ calendarId: to, title: moving.title, times, zone, recurrence }) };
   }
 

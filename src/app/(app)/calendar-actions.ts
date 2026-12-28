@@ -1,6 +1,6 @@
 "use server";
 
-import type { Repeat } from "@/calendar/repeat";
+import type { RepeatChoice } from "@/calendar/repeat";
 import * as events from "@/events/events";
 import { requireSession } from "./require-session";
 
@@ -39,7 +39,7 @@ export async function loadEvents(from: string, to: string): Promise<events.Calen
 export async function addEvent(
   title: string,
   times: events.EventTimes,
-  repeat: Repeat = "none",
+  repeat: RepeatChoice = "none",
 ): Promise<events.CalendarEvent> {
   await requireSession();
   checkText(title, "title");
@@ -70,8 +70,8 @@ export async function deleteEvent(id: string, scope: events.Scope): Promise<even
   return events.delete(id, checkScope(scope));
 }
 
-/** Makes an Event, all of its occurrences, repeat by a preset of the Repeat menu, or stop repeating. */
-export async function setEventRepeat(id: string, repeat: Repeat): Promise<events.CalendarEvent> {
+/** Makes an Event, all of its occurrences, repeat as the Repeat menu chose, or stop repeating. */
+export async function setEventRepeat(id: string, repeat: RepeatChoice): Promise<events.CalendarEvent> {
   await requireSession();
   checkText(id, "id");
   return events.setRepeat(id, repeat);

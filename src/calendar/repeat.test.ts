@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  customOf,
+  customRule,
+  describeRule,
+  fromGoogleRule,
+  isRepeatChoice,
+  toGoogleRule,
+  type CustomRepeat,
   isRepeatRule,
   occurrences,
   repeatDays,
@@ -57,10 +64,10 @@ describe("Repeat presets", () => {
     expect(repeatOf("FREQ=WEEKLY;BYDAY=WE", TUESDAY)).toBe("custom");
   });
 
-  it("makes a preset follow its day when the series moves, and leaves a custom rule alone", () => {
+  it("makes a preset follow its day when the series moves", () => {
     expect(ruleAfterMove("FREQ=WEEKLY;BYDAY=TU", TUESDAY, "2026-12-09")).toBe("FREQ=WEEKLY;BYDAY=WE");
     expect(ruleAfterMove("FREQ=DAILY", TUESDAY, "2026-12-09")).toBe("FREQ=DAILY");
-    expect(ruleAfterMove("FREQ=WEEKLY;INTERVAL=2", TUESDAY, "2026-12-09")).toBe("FREQ=WEEKLY;INTERVAL=2");
+    expect(ruleAfterMove("FREQ=WEEKLY;INTERVAL=2", TUESDAY, "2026-12-09")).toBe("FREQ=WEEKLY;INTERVAL=2;BYDAY=WE");
   });
 
   it("tells rules from other text", () => {
@@ -141,5 +148,109 @@ describe("Occurrences of a series", () => {
     expect(occurrences(moved, "2026-12-21", "2026-12-27")).toEqual([
       { title: "Gym", day: "2026-12-26", start: "10:00", end: "11:00", originalDay: "2026-12-29" },
     ]);
+  });
+});
+
+describe("Custom repeats", () => {
+  const custom = (changes: Partial<CustomRepeat>): CustomRepeat => ({
+    kind: "custom",
+    every: 1,
+    unit: "week",
+    weekdays: ["TU"],
+    monthly: "date",
+    ends: { kind: "never" },
+    ...changes,
+  });
+
+  it("writes each kind of custom repeat as an RRULE", () => {
+    expect(customRule(custom({ every: 2, weekdays: ["TH", "MO"] }), TUESDAY)).toBe("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH");
+    expect(customRule(custom({ every: 3, unit: "day", ends: { kind: "after", times: 10 } }), TUESDAY)).toBe(
+      "FREQ=DAILY;INTERVAL=3;COUNT=10",
+    );
+    expect(customRule(custom({ unit: "month" }), TUESDAY)).toBe("FREQ=MONTHLY;BYMONTHDAY=8");
+    expect(customRule(custom({ unit: "month", monthly: "weekday", ends: { kind: "on", day: "2027-06-30" } }), TUESDAY)).toBe(
+      "FREQ=MONTHLY;BYDAY=2TU;UNTIL=20270630",
+    );
+    expect(customRule(custom({ every: 2, unit: "year" }), TUESDAY)).toBe("FREQ=YEARLY;INTERVAL=2");
+  });
+
+  it("reads a rule back into the custom repeat that writes it", () => {
+    for (const repeat of [
+      custom({ every: 2, weekdays: ["MO", "TH"] }),
+      custom({ every: 3, unit: "day", ends: { kind: "after", times: 10 } }),
+      custom({ unit: "month", monthly: "weekday", ends: { kind: "on", day: "2027-06-30" } }),
+      custom({ every: 2, unit: "year" }),
+    ]) {
+      expect(customOf(customRule(repeat, TUESDAY), TUESDAY)).toEqual(repeat);
+    }
+    expect(customOf("FREQ=WEEKLY;INTERVAL=2;UNTIL=20270630T225959Z", TUESDAY)).toEqual(
+      custom({ every: 2, ends: { kind: "on", day: "2027-06-30" } }),
+    );
+  });
+
+  it("cannot read a rule with parts it does not offer", () => {
+    expect(customOf("FREQ=MONTHLY;BYDAY=TU;BYSETPOS=-1", TUESDAY)).toBeNull();
+    expect(customOf("FREQ=HOURLY", TUESDAY)).toBeNull();
+    expect(customOf("FREQ=MONTHLY;BYMONTHDAY=15", TUESDAY)).toBeNull();
+  });
+
+  it("is a preset when it says the same as one", () => {
+    expect(repeatOf(customRule(custom({}), TUESDAY), TUESDAY)).toBe("weekly");
+    expect(repeatOf(customRule(custom({ every: 2 }), TUESDAY), TUESDAY)).toBe("custom");
+  });
+
+  it("describes a custom repeat in words", () => {
+    expect(describeRule("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH", TUESDAY, "en-GB")).toBe(
+      "Every 2 weeks on Monday and Thursday",
+    );
+    expect(describeRule("FREQ=DAILY;INTERVAL=3;COUNT=10", TUESDAY, "en-GB")).toBe("Every 3 days, 10 times");
+    expect(describeRule("FREQ=MONTHLY;BYMONTHDAY=8;UNTIL=20270630", TUESDAY, "en-GB")).toBe(
+      "Monthly on day 8, until 30 June 2027",
+    );
+    expect(describeRule("FREQ=WEEKLY;BYDAY=TU", TUESDAY, "en-GB")).toBe("Weekly on Tuesday");
+    expect(describeRule("FREQ=MONTHLY;BYDAY=TU;BYSETPOS=-1", TUESDAY, "en-GB")).toBe("Custom repeat");
+    expect(describeRule(null, TUESDAY, "en-GB")).toBe("Does not repeat");
+  });
+
+  it("accepts only well-formed custom repeats", () => {
+    expect(isRepeatChoice("weekly", TUESDAY)).toBe(true);
+    expect(isRepeatChoice(custom({ every: 2 }), TUESDAY)).toBe(true);
+    expect(isRepeatChoice(custom({ every: 0 }), TUESDAY)).toBe(false);
+    expect(isRepeatChoice(custom({ every: 1.5 }), TUESDAY)).toBe(false);
+    expect(isRepeatChoice(custom({ weekdays: [] }), TUESDAY)).toBe(false);
+    expect(isRepeatChoice(custom({ weekdays: ["XX" as never] }), TUESDAY)).toBe(false);
+    expect(isRepeatChoice(custom({ ends: { kind: "on", day: "2026-12-01" } }), TUESDAY)).toBe(false);
+    expect(isRepeatChoice(custom({ ends: { kind: "after", times: 0 } }), TUESDAY)).toBe(false);
+    expect(isRepeatChoice("fortnightly", TUESDAY)).toBe(false);
+  });
+
+  it("ends on the day UNTIL names, or after COUNT occurrences", () => {
+    expect(repeatDays("FREQ=DAILY;UNTIL=20261210", TUESDAY, "2026-12-01", "2026-12-31")).toEqual([
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+    ]);
+    expect(repeatDays("FREQ=DAILY;UNTIL=20261210T235959Z", TUESDAY, "2026-12-01", "2026-12-31")).toHaveLength(3);
+    expect(repeatDays("FREQ=WEEKLY;INTERVAL=2;COUNT=3", TUESDAY, "2026-12-01", "2027-03-31")).toEqual([
+      "2026-12-08",
+      "2026-12-22",
+      "2027-01-05",
+    ]);
+  });
+
+  it("moves a custom repeat's weekdays with its first day, and gives up on one it cannot read", () => {
+    expect(ruleAfterMove("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH", TUESDAY, "2026-12-09")).toBe(
+      "FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,FR",
+    );
+    expect(ruleAfterMove("FREQ=WEEKLY;BYDAY=SU,TU", TUESDAY, "2026-12-07")).toBe("FREQ=WEEKLY;BYDAY=MO,SA");
+    expect(ruleAfterMove("FREQ=MONTHLY;BYMONTHDAY=8", TUESDAY, "2026-12-10")).toBe("FREQ=MONTHLY;BYMONTHDAY=10");
+    expect(ruleAfterMove("FREQ=MONTHLY;BYDAY=TU;BYSETPOS=-1", TUESDAY, "2026-12-09")).toBeNull();
+    expect(ruleAfterMove("FREQ=MONTHLY;BYDAY=TU;BYSETPOS=-1", TUESDAY, TUESDAY)).toBe("FREQ=MONTHLY;BYDAY=TU;BYSETPOS=-1");
+  });
+
+  it("writes UNTIL for Google as the last instant of that day in the owner's zone, and reads it back", () => {
+    expect(toGoogleRule("FREQ=DAILY;UNTIL=20270630", "America/Los_Angeles")).toBe("FREQ=DAILY;UNTIL=20270701T065959Z");
+    expect(fromGoogleRule("FREQ=DAILY;UNTIL=20270701T065959Z", "America/Los_Angeles")).toBe("FREQ=DAILY;UNTIL=20270630");
+    expect(toGoogleRule("FREQ=DAILY;COUNT=3", "Europe/London")).toBe("FREQ=DAILY;COUNT=3");
   });
 });

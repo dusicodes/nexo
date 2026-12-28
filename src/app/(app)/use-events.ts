@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Repeat } from "@/calendar/repeat";
+import type { RepeatChoice } from "@/calendar/repeat";
 import type { CalendarEvent, EventSnapshot, EventTimes, Scope } from "@/events/events";
 import type { LocalDate } from "@/tasks/local-date";
 import {
@@ -107,7 +107,7 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
       shown.map((event) => (event.id === id ? { ...event, ...changed } : event)),
     );
 
-  const add = (title: string, { day, start, end }: EventTimes, repeat: Repeat = "none") => {
+  const add = (title: string, { day, start, end }: EventTimes, repeat: RepeatChoice = "none") => {
     if (title.trim() === "") {
       return;
     }
@@ -169,7 +169,7 @@ export function useEvents(from: LocalDate | null, to: LocalDate | null) {
   };
 
   /** Makes an Event repeat by a preset, or stop repeating, for every occurrence. */
-  const setRepeat = (id: string, repeat: Repeat) => {
+  const setRepeat = (id: string, repeat: RepeatChoice) => {
     setError(null);
     enqueue(id, () => setEventRepeat(id, repeat)).then(
       () => setReloads((count) => count + 1),

@@ -178,7 +178,23 @@ describe("Repeating Google Events (issue #53)", () => {
     ]);
   });
 
-  it("keeps a custom rule's occurrences on their days: they can change time, not day", async () => {
+  it("moves a custom repeat's occurrences to other days, its weekdays following", async () => {
+    await calendars.changeGoogleEvent({
+      calendarId: await calendarId(),
+      googleEventId: "seminar_20261223",
+      times: { day: "2026-12-24", start: "10:00", end: "11:00" },
+      zone,
+      scope: "all",
+    });
+    expect(writes("PATCH")[0].payload).toMatchObject({ recurrence: ["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TH"] });
+  });
+
+  it("keeps a rule nexo cannot read on its days: its occurrences can change time, not day", async () => {
+    const calendar = google.accounts[0].calendars[0];
+    const series = calendar.events!.find((event) => event.id === "seminar")!;
+    series.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=WE;BYSETPOS=1"];
+    await calendars.refresh();
+
     await expect(
       calendars.changeGoogleEvent({
         calendarId: await calendarId(),
@@ -189,6 +205,33 @@ describe("Repeating Google Events (issue #53)", () => {
       }),
     ).rejects.toBeInstanceOf(calendars.CannotMoveSeriesError);
     expect(writes("PATCH")).toEqual([]);
+  });
+
+  it("makes a new Event with a custom repeat, its end day written for Google in the owner's zone", async () => {
+    await calendars.addGoogleEvent({
+      calendarId: await calendarNamed("Asignments"),
+      title: "Lab",
+      times: { day: "2026-12-21", start: "14:00", end: "15:00" },
+      zone: "America/Los_Angeles",
+      repeat: { kind: "custom", every: 1, unit: "week", weekdays: ["MO", "TH"], monthly: "date", ends: { kind: "on", day: "2027-01-31" } },
+    });
+
+    expect(writes("POST")[0].payload).toMatchObject({
+      recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20270201T075959Z"],
+    });
+  });
+
+  it("refuses a malformed custom repeat, sending nothing", async () => {
+    await expect(
+      calendars.addGoogleEvent({
+        calendarId: await calendarNamed("Asignments"),
+        title: "Lab",
+        times: { day: "2026-12-21", start: "14:00", end: "15:00" },
+        zone,
+        repeat: { kind: "custom", every: 2, unit: "week", weekdays: [], monthly: "date", ends: { kind: "never" } },
+      }),
+    ).rejects.toBeInstanceOf(calendars.InvalidRepeatError);
+    expect(writes("POST")).toEqual([]);
   });
 
   it("deletes only one occurrence, or every one, once confirmed", async () => {

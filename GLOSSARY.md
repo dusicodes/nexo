@@ -33,7 +33,7 @@ Anything on the Calendar with a start and end that is not a Task, such as the gy
 _Avoid_: Time block, appointment, meeting
 
 **Repeating Event**:
-An Event that happens again by a rule, such as every Tuesday, shown as one Occurrence on each day the rule falls on. It is set from the Repeat menu, and moving it to another Calendar always moves every Occurrence.
+An Event that happens again by a rule, such as every Tuesday, shown as one Occurrence on each day the rule falls on. It is set from the Repeat menu, with a preset or a custom repeat (such as every two weeks on Tuesday and Thursday, six times), and moving it to another Calendar always moves every Occurrence.
 _Avoid_: Recurring event, recurrence
 
 **Occurrence**:

@@ -39,6 +39,7 @@ export {
   addGoogleEvent,
   changeGoogleEvent,
   ConfirmationNeededError,
+  InvalidRepeatError,
   removeGoogleEvent,
   setGoogleRepeat,
 } from "./owned";
