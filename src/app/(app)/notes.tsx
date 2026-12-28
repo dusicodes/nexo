@@ -8,7 +8,7 @@ import type { Marked } from "@/notes/search";
 import { cleanTitle, titleKey, type TitleClash } from "@/notes/titles";
 import type { LocalDate } from "@/tasks/local-date";
 import { useLocalDate } from "./clock";
-import { useSaveState } from "./note-drafts";
+import { noteDrafts, useSaveState } from "./note-drafts";
 import { NoteEditor } from "./note-editor";
 import { HeldNoteChip, NotebookRow, NoteNotebook, useNoteDrag } from "./notebooks";
 import { UndoToast } from "./undo-toast";
@@ -130,6 +130,7 @@ export function Notes({ item }: { item: string | null }) {
               </p>
             )}
             {held !== null && <HeldNoteChip held={held}>{listedName(held.note)}</HeldNoteChip>}
+            {notes !== null && notes.length > 0 && <ExportNotes />}
           </aside>
 
           <div className={cn("min-w-0 md:block", !reading && "hidden")}>
@@ -466,5 +467,53 @@ function SaveLine({ id, editedAt, day }: { id: string; editedAt: string | null; 
     <span className="font-serif italic">
       Edited {label === "Yesterday" ? "yesterday" : label}
     </span>
+  );
+}
+
+/**
+ * "Export all as .md" (issue #62): saves what is still being typed, then
+ * downloads every Note as one zip. Fetched rather than followed, so a failed
+ * export says so here instead of leaving the page.
+ */
+function ExportNotes() {
+  const [state, setState] = useState<"idle" | "exporting" | "failed" | "partial">("idle");
+
+  const exportAll = async () => {
+    setState("exporting");
+    const saved = await Promise.all(noteDrafts.ids().map((id) => noteDrafts.settle(id)));
+    try {
+      const response = await fetch("/api/notes/export", { cache: "no-store" });
+      if (!response.ok) {
+        throw new Error(`Export answered HTTP ${response.status}`);
+      }
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = "nexo-notes.zip";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      setState(saved.every(Boolean) ? "idle" : "partial");
+    } catch {
+      setState("failed");
+    }
+  };
+
+  return (
+    <div className="mt-6 mb-2">
+      <button
+        type="button"
+        className={quiet}
+        disabled={state === "exporting"}
+        onClick={() => void exportAll()}
+      >
+        {state === "exporting" ? "Exporting…" : "Export all as .md"}
+      </button>
+      {(state === "failed" || state === "partial") && (
+        <p role="status" className="mt-1.5 font-serif text-[13px] text-muted-foreground italic">
+          {state === "failed"
+            ? "Couldn't export just now."
+            : "Exported, but what couldn't be saved yet isn't in it."}
+        </p>
+      )}
+    </div>
   );
 }

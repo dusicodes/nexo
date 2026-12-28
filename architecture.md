@@ -144,6 +144,7 @@ Boundary rules:
 | Links between Notes | A Link is `[[Title]]` in the body and nowhere else (issue #59). Finding and rewriting them are pure functions over Markdown (`src/notes/links.ts`) that step over code, `[[Title\|text]]` and `![[Title]]`; a test holds them to finding the same Links the editor shows. Titles drop `[`, `]` and `\|` so that any title can be linked. Replacing a title rewrites the Links to the Note in the same transaction, without counting as an edit of the Notes they are in, and returns their old bodies so the rename can be undone; giving a first title or clearing one rewrites nothing. Backlinks are found by reading the bodies that hold `[[`, not stored | `implemented` |
 | Notebooks | `notebooks` table and a nullable `notes.notebook_id`, read and written only through the Notes module (`src/notes/notebooks.ts`, issue #58), so a Note is in one Notebook or none. Names are unique ignoring case through `name_key`, at most 24 characters, and "All" and "Journal" are refused (`src/notes/notebook-names.ts`). A Note joins the Notebook named by the write that starts it; after that only a move changes it, which is not an edit. Deleting a Notebook takes its Notes out of it (the foreign key sets null) and returns a snapshot that puts back the Notebook and its Notes, except those moved elsewhere since. Tested against in-memory PGlite with the real migrations | `implemented` |
 | Searching Notes | `search` in the Notes module (issue #60): reads the Notes of one Notebook or all, and matches titles and bodies in a pure function (`src/notes/search.ts`) over the text as it reads, without Markdown marks, ignoring case. Title matches come first. No index is kept: 500 Notes of 2,000 characters took about 0.2 s. Tested | `implemented` |
+| Exporting Notes | `GET /api/notes/export` (issue #62, ADR-0004), which checks the session itself as the proxy leaves `/api` open: `everyNote` in the Notes module reads every stored Note, oldest first, with its Notebook's name, and a pure function (`src/notes/export-names.ts`) names one `.md` file per Note, holding the body exactly as stored, in a folder per Notebook. Untitled Notes are numbered, characters file names can't hold become "-", and clashing names, even by case alone, get a number. Zipped with `fflate` and sent as `nexo-notes.zip`. Naming and the route are tested | `implemented` |
 | The Journal | Unbuilt, to live in the Notes module. An Entry has its day as `YYYY-MM-DD` text (D11), at most one a day | `selected` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
@@ -226,7 +227,9 @@ dragging it from the list onto a name, with a mouse or pen, or from the line und
 title, and either can be undone. A search field over the row (`use-note-search.ts`, issue #60)
 lists what matches in the Notebook being viewed, a moment after typing pauses. A line in
 the Notes Panel (`notes-summary.tsx`, issue #61) writes a quick untitled Note, in no
-Notebook, without leaving the Focus; a retry after a failed save keeps the same id. The shell, the Notes view and the Calendar view themselves have no automated
+Notebook, without leaving the Focus; a retry after a failed save keeps the same id. "Export
+all as .md" under the list saves what is still being typed, then fetches the zip, so a
+failed export says so without leaving the page. The shell, the Notes view and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -451,8 +454,9 @@ nexo's own Events, and each Calendar can be switched on or off (issue #43). Goog
 accounts can be connected, showing all their calendars read-only (issue #44). Notes can be
 written, edited and deleted with undo, and the latest ones show in a Notes Panel (issue
 #57), and link to each other with `[[Title]]`, shown from both ends and kept through a
-rename (issue #59), and be grouped in Notebooks (issue #58), searched (issue #60) and written quickly from the
-Notes Panel (issue #61); export, the Journal and Suggested titles are not built. Today is
+rename (issue #59), and be grouped in Notebooks (issue #58), searched (issue #60), written quickly from the
+Notes Panel (issue #61) and exported as `.md` files (issue #62); the Journal and Suggested
+titles are not built. Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -588,6 +592,9 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-28 - Exporting Notes (issue #62, spec #55): "Export all as .md" downloads one zip,
+  a file per Note in a folder per Notebook, through `/api/notes/export`. Adds `fflate`.
+  Updates sections 6, 7 and 12.
 - 2026-12-28 - Quick capture (issue #61, spec #55): a line in the Notes Panel that makes an
   untitled Note from what is typed. Updates sections 7 and 12.
 - 2026-12-20 - Searching Notes (issue #60, spec #55): a field above the list, over one

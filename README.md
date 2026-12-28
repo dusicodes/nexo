@@ -214,7 +214,8 @@ their own. Type `[[` or `@` to link to another Note; renaming a Note updates the
 it, and each Note lists the ones that link to it. Group Notes in Notebooks with the row of
 names above the list: `+` makes one, and you move a Note by dragging it onto a name or from
 the line under its title. The search field finds words in titles and bodies, in the
-Notebook you are viewing or in every Note under All.
+Notebook you are viewing or in every Note under All. "Export all as .md" under the list
+downloads every Note as `.md` files in one zip, a folder per Notebook.
 
 ### Requirements
 

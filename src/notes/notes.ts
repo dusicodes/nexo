@@ -1,7 +1,8 @@
-import { and, desc, eq, isNotNull, like, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, like, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { notebooks, notes } from "@/db/schema";
 import { isBlank } from "./blank";
+import type { ExportedNote } from "./export-names";
 import { firstLine } from "./first-line";
 import { lineLinkingTo, renameLinks } from "./links";
 import { searchIn, type Found } from "./search";
@@ -102,6 +103,26 @@ export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export async function list(limit?: number): Promise<NoteListing[]> {
   const query = listed();
   return (await (limit === undefined ? query : query.limit(limit))).map(toListing);
+}
+
+/**
+ * Every Note with something in it, oldest first, with its Notebook's name:
+ * what an export holds (issue #62). Oldest first keeps "Untitled 1" the same
+ * Note from one export to the next.
+ */
+export async function everyNote(): Promise<ExportedNote[]> {
+  const rows = await getDb()
+    .select({
+      title: notes.title,
+      body: notes.body,
+      notebook: notebooks.name,
+      editedAt: notes.updatedAt,
+    })
+    .from(notes)
+    .leftJoin(notebooks, eq(notes.notebookId, notebooks.id))
+    .where(or(ne(notes.title, ""), ne(sql`trim(${notes.body})`, "")))
+    .orderBy(asc(notes.createdAt), asc(notes.seq));
+  return rows;
 }
 
 const listed = (notebookId: string | null = null) =>
