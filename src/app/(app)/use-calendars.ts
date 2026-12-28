@@ -299,12 +299,18 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
           ? { kind: "google", calendarId: from.calendarId, googleEventId: googleIdOf(from) }
           : { kind: "nexo", eventId: from.id };
       if (source.kind === "google") {
-        setEvents((shown) => shown.filter((other) => other.id !== from.id));
+        // A repeating Event moves whole.
+        const isReached = reached(from as ExternalEvent, "all");
+        setEvents((shown) => shown.filter((other) => !isReached(other)));
       }
       try {
         const moved = await moveEventToCalendar(source, to, ownZone(), true);
         if (moved.kind === "google") {
           setEvents((shown) => [...shown.filter((other) => other.id !== moved.event.id), moved.event]);
+          // A repeating Event's other occurrences are in nexo's copy by now.
+          if (!moved.event.allDay && moved.event.series !== undefined) {
+            reread();
+          }
         }
         return moved;
       } catch {
@@ -321,6 +327,8 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
         googleFailed("Couldn't delete that Event in Google."),
       );
     },
+    /** Reads the outside Events again from nexo's copy. */
+    reread,
     /** The outside Events of the Calendars shown, one copy of each. */
     events: shownOnce(events, isShown),
     error,

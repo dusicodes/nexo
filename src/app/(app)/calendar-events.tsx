@@ -318,6 +318,7 @@ export function DayEvents({
   placed,
   hourPx,
   heldId,
+  pendingId,
   renamingId,
   isPast,
   onPress,
@@ -327,6 +328,7 @@ export function DayEvents({
   onDraftTyped,
   onDelete,
   onMove,
+  onRepeat,
 }: {
   events: CalendarEvent[];
   /** nexo's own Calendar's colour, washed under its Events. */
@@ -338,6 +340,8 @@ export function DayEvents({
   hourPx: number;
   /** The Event being dragged, which floats above the rest. */
   heldId: string | null;
+  /** The Event whose change waits for the owner's choice; drawn pencilled in. */
+  pendingId: string | null;
   /** The Event whose title is being typed, the new one's included. */
   renamingId: string | null;
   isPast: (event: CalendarEvent) => boolean;
@@ -350,6 +354,8 @@ export function DayEvents({
   onDelete: (calendarEvent: CalendarEvent) => void;
   /** Starts moving an Event to another Calendar; absent when there is nowhere else for it to go. */
   onMove?: (calendarEvent: CalendarEvent) => void;
+  /** Opens the Repeat menu for an Event. */
+  onRepeat: (calendarEvent: CalendarEvent) => void;
 }) {
   return events.map((event) => {
     const { column, columns } = placed.get(event.id) ?? { column: 0, columns: 1 };
@@ -361,11 +367,12 @@ export function DayEvents({
     // The new Event moves and resizes while its name is still being typed.
     const draggable = !saving && (!renaming || isDraft);
     const time = `${event.start}–${event.end}`;
+    const repeats = event.series !== undefined;
     return (
       <div
         key={event.id}
         role="group"
-        aria-label={`${event.title || "New Event"}, ${time}`}
+        aria-label={`${event.title || "New Event"}, ${time}${repeats ? ", repeats" : ""}`}
         tabIndex={saving || renaming ? undefined : 0}
         data-calendar-colour={isDraft ? draftColour : colour}
         className={cn(
@@ -373,6 +380,7 @@ export function DayEvents({
           saving ? "pointer-events-none" : "cursor-grab",
           heldId === event.id && "z-20 cursor-grabbing shadow-[0_10px_26px_var(--panel-shadow)]",
           heldId !== event.id && isPast(event) && "opacity-55",
+          pendingId === event.id && "opacity-70 outline-1 outline-dashed outline-foreground",
         )}
         style={{
           top,
@@ -420,10 +428,14 @@ export function DayEvents({
         {height > 34 && (
           <span className="block truncate font-serif text-[11.5px] italic tabular-nums">
             {time}
+            {repeats && <RepeatMark />}
           </span>
         )}
         {!saving && !renaming && !isDraft && onMove !== undefined && (
           <MoveButton title={event.title} onClick={() => onMove(event)} />
+        )}
+        {!saving && !renaming && !isDraft && (
+          <RepeatButton title={event.title} beside={onMove !== undefined} onClick={() => onRepeat(event)} />
         )}
         {!saving && !renaming && !isDraft && (
           <button
@@ -459,6 +471,33 @@ export function MoveButton({ title, onClick }: { title: string; onClick: () => v
     >
       ⇄
     </button>
+  );
+}
+
+/** The button on an Event that opens its Repeat menu; `beside` when the move button is there too. */
+export function RepeatButton({ title, beside, onClick }: { title: string; beside: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Repeat ${title}`}
+      title="Repeat"
+      className={cn(
+        "absolute top-px text-sm text-foreground opacity-0 transition-opacity group-hover/event:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:outline-none",
+        beside ? "right-[33px]" : "right-[19px]",
+      )}
+      onClick={onClick}
+    >
+      ↻
+    </button>
+  );
+}
+
+/** The quiet mark after an occurrence's time that says it repeats. */
+export function RepeatMark() {
+  return (
+    <span aria-hidden="true" title="Repeats" className="ml-1 not-italic">
+      ↻
+    </span>
   );
 }
 
