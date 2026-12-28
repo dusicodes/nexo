@@ -72,9 +72,12 @@ export type GoogleEvent = {
   creator?: { self?: boolean };
   /** Everyone invited; an Event with no one but the owner may have just their own entry. */
   attendees?: { self?: boolean; email?: string }[];
+  /** On a repeating Event itself: its RRULE, EXDATE and RDATE lines. */
   recurrence?: string[];
-  /** Set on one occurrence of a repeating Event. */
+  /** Set on one occurrence of a repeating Event: the repeating Event's id. */
   recurringEventId?: string;
+  /** Set on one occurrence of a repeating Event: when it falls by the rule. */
+  originalStartTime?: GoogleTime;
 };
 
 /** Where to send the owner to let nexo read, and write Events to, an account's calendars. */
@@ -173,8 +176,51 @@ export function listEvents(bearer: string, calendarId: string, from: Date, to: D
   );
 }
 
-/** An Event nexo writes: its title and when, in the owner's zone. */
-export type NewGoogleEvent = { summary: string; start: GoogleWallTime; end: GoogleWallTime };
+/**
+ * The repeating Events among a calendar's Events between two instants, each
+ * once, with its rule (`recurrence`), as nexo needs them to show how an
+ * occurrence repeats.
+ */
+export async function listRepeating(bearer: string, calendarId: string, from: Date, to: Date): Promise<GoogleEvent[]> {
+  const all = await allPages<GoogleEvent>(
+    `/calendars/${encodeURIComponent(calendarId)}/events`,
+    { singleEvents: "false", maxResults: "2500", timeMin: from.toISOString(), timeMax: to.toISOString() },
+    bearer,
+  );
+  return all.filter((event) => event.recurrence !== undefined && event.status !== "cancelled");
+}
+
+/** The occurrences of one repeating Event between two instants. */
+export function listInstances(
+  bearer: string,
+  calendarId: string,
+  eventId: string,
+  from: Date,
+  to: Date,
+): Promise<GoogleEvent[]> {
+  return allPages<GoogleEvent>(
+    `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}/instances`,
+    { maxResults: "2500", timeMin: from.toISOString(), timeMax: to.toISOString() },
+    bearer,
+  );
+}
+
+/** One Event, a repeating one as itself with its rule. */
+export async function getEvent(bearer: string, calendarId: string, eventId: string): Promise<GoogleEvent> {
+  const path = `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const response = await send(`${API}${path}`, { headers: { authorization: `Bearer ${bearer}` } });
+  if (!response.ok) {
+    throw new GoogleRequestError(response.status, path);
+  }
+  return (await response.json()) as GoogleEvent;
+}
+
+/**
+ * An Event nexo writes: its title and when, in the owner's zone, and for a
+ * repeating one its rule lines ("RRULE:FREQ=WEEKLY;BYDAY=TU"); an empty
+ * list makes a repeating Event stop repeating.
+ */
+export type NewGoogleEvent = { summary: string; start: GoogleWallTime; end: GoogleWallTime; recurrence?: string[] };
 
 /**
  * Creates an Event in a calendar. Google is told not to send anyone an update:

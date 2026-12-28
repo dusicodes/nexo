@@ -30,9 +30,16 @@ describe("which Google Events nexo may change", () => {
     expect(editable(mine({ attendees: [{ self: true }, { email: "friend@example.com" }] }))).toBe(false);
   });
 
-  it("does not allow repeating Events, or one occurrence of them", () => {
+  it("allows one occurrence of a repeating Event the owner organises (issue #53)", () => {
+    expect(editable(mine({ recurringEventId: "series" }))).toBe(true);
+    // A repeating Event itself never shows; Google lists its occurrences.
     expect(editable(mine({ recurrence: ["RRULE:FREQ=WEEKLY"] }))).toBe(false);
-    expect(editable(mine({ recurringEventId: "series" }))).toBe(false);
+  });
+
+  it("does not allow an occurrence of a repeating Event with guests", () => {
+    expect(
+      editable(mine({ recurringEventId: "series", attendees: [{ self: true }, { email: "friend@example.com" }] })),
+    ).toBe(false);
   });
 
   it("does not allow an invitation from someone else, or an Event of a special kind", () => {

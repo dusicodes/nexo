@@ -9,11 +9,22 @@ import type { OutsideEvent } from "./ics";
 import { fromMinutes, type WallClockTime } from "./times";
 import { wallClockAt, zonedInstant } from "./zones";
 
+/** A repeating Event's RRULE line, without its "RRULE:" prefix; null when it has none. */
+export function ruleOf(event: Pick<GoogleEvent, "recurrence">): string | null {
+  const line = event.recurrence?.find((entry) => /^RRULE:/i.test(entry));
+  return line === undefined ? null : line.slice("RRULE:".length);
+}
+
+/** The day a Google time falls on where it was written: the date its own text gives. */
+const dayOf = (time: GoogleEvent["start"]): LocalDate | null =>
+  time?.date ?? (time?.dateTime ? time.dateTime.slice(0, 10) : null);
+
 /**
  * The Event, or null for one nexo does not show: a cancelled occurrence, a
- * "working location" marker, or one with no time.
+ * "working location" marker, or one with no time. `repeating` holds the
+ * calendar's repeating Events by id, so an occurrence can say how it repeats.
  */
-export function fromGoogle(event: GoogleEvent): OutsideEvent | null {
+export function fromGoogle(event: GoogleEvent, repeating: Map<string, GoogleEvent> = new Map()): OutsideEvent | null {
   if (event.status === "cancelled" || event.eventType === "workingLocation") {
     return null;
   }
@@ -33,21 +44,33 @@ export function fromGoogle(event: GoogleEvent): OutsideEvent | null {
   }
   const start = new Date(event.start.dateTime).toISOString();
   const end = event.end?.dateTime ? new Date(event.end.dateTime).toISOString() : start;
-  return { ...entry, allDay: false, start, end: end > start ? end : start, editable: isOwnSingleEvent(event) };
+  const timed = { ...entry, allDay: false as const, start, end: end > start ? end : start, editable: isOwnEvent(event) };
+  if (event.recurringEventId === undefined) {
+    return timed;
+  }
+  const series = repeating.get(event.recurringEventId);
+  return {
+    ...timed,
+    series: {
+      id: event.recurringEventId,
+      rule: series === undefined ? null : ruleOf(series),
+      firstDay: series === undefined ? null : dayOf(series.start),
+    },
+  };
 }
 
 /**
  * Whether nexo may change a Google Event: one timed Event the owner organises
  * (or made on their own calendar) that nobody else is invited to, so changing
- * it sends no one anything, and that is not a repeating Event or a special kind.
+ * it sends no one anything, and that is not a special kind. An occurrence of
+ * a repeating Event counts (issue #53); the change is then for it or for all.
  */
-function isOwnSingleEvent(event: GoogleEvent): boolean {
+function isOwnEvent(event: GoogleEvent): boolean {
   const organisedByOwner = event.organizer ? event.organizer.self === true : event.creator?.self === true;
   const alone = (event.attendees ?? []).every((attendee) => attendee.self === true);
   const plain = event.eventType === undefined || event.eventType === "default";
-  return (
-    organisedByOwner && alone && plain && event.recurrence === undefined && event.recurringEventId === undefined
-  );
+  // A repeating Event itself is never shown, only its occurrences.
+  return organisedByOwner && alone && plain && event.recurrence === undefined;
 }
 
 const midnight = (day: LocalDate, zone: string) => zonedInstant(Date.parse(`${day}T00:00:00Z`), zone);

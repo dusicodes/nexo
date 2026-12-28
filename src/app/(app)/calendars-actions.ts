@@ -1,7 +1,8 @@
 "use server";
 
 import * as calendars from "@/calendars/calendars";
-import type { EventTimes } from "@/events/events";
+import type { EventTimes, Scope } from "@/events/events";
+import type { RepeatChoice } from "@/calendar/repeat";
 import type { CalendarColour } from "@/calendar/colours";
 import { requireSession } from "./require-session";
 
@@ -97,6 +98,13 @@ export async function refreshCalendars(): Promise<calendars.OwnerCalendar[]> {
   return calendars.list();
 }
 
+function checkScope(scope: unknown): Scope {
+  if (scope !== "this" && scope !== "all") {
+    throw new Error("A change is for this Event or all of its occurrences.");
+  }
+  return scope;
+}
+
 function checkZone(zone: unknown): string {
   checkText(zone, "A time zone");
   try {
@@ -122,12 +130,16 @@ export async function loadExternalEvents(
   return calendars.eventsBetween(new Date(from), new Date(to), checkZone(zone));
 }
 
-/** Moves or renames a Google Event the owner organises, in Google, once the owner has confirmed it. */
+/**
+ * Moves or renames a Google Event the owner organises, in Google. For an
+ * occurrence of a repeating Event, `scope` says whether only it or all change.
+ */
 export async function changeOwnedGoogleEvent(
   calendarId: string,
   googleEventId: string,
   change: { title?: string; times?: EventTimes },
   zone: string,
+  scope: Scope,
 ): Promise<void> {
   await requireSession();
   checkText(calendarId, "An id");
@@ -142,6 +154,7 @@ export async function changeOwnedGoogleEvent(
     ...(change.title === undefined ? {} : { title: String(change.title) }),
     ...(times === undefined ? {} : { times: { day: times.day, start: times.start, end: times.end } }),
     zone: checkZone(zone),
+    scope: checkScope(scope),
   });
 }
 
@@ -153,11 +166,37 @@ export async function deleteOwnedGoogleEvent(
   calendarId: string,
   googleEventId: string,
   confirmed: boolean,
+  scope: Scope,
 ): Promise<void> {
   await requireSession();
   checkText(calendarId, "An id");
   checkText(googleEventId, "An id");
-  await calendars.removeGoogleEvent({ calendarId, googleEventId, confirmed: confirmed === true });
+  await calendars.removeGoogleEvent({ calendarId, googleEventId, confirmed: confirmed === true, scope: checkScope(scope) });
+}
+
+/**
+ * Makes a Google Event the owner organises, all of its occurrences, repeat as
+ * the Repeat menu chose, or stop repeating. `confirmed` says the owner
+ * confirmed stopping a repeat, which deletes every occurrence but the first.
+ */
+export async function setGoogleEventRepeat(
+  calendarId: string,
+  googleEventId: string,
+  repeat: RepeatChoice,
+  zone: string,
+  confirmed: boolean,
+): Promise<void> {
+  await requireSession();
+  checkText(calendarId, "An id");
+  checkText(googleEventId, "An id");
+  await calendars.setGoogleRepeat({
+    calendarId,
+    googleEventId,
+    // The Calendars module refuses anything but a preset or a well-formed custom repeat.
+    repeat,
+    zone: checkZone(zone),
+    confirmed: confirmed === true,
+  });
 }
 
 /**
@@ -198,7 +237,7 @@ export async function chooseDefaultCalendar(id: string): Promise<void> {
 
 /**
  * Makes a new Event in a Google calendar the owner chose for it, in their
- * zone. The owner chose the calendar on the Event, so there is no further
+ * zone, repeating by a preset of the Repeat menu. The owner chose the calendar on the Event, so there is no further
  * confirmation (ADR-0006). Returns the Event as the Calendar lists it.
  */
 export async function addEventToGoogle(
@@ -206,6 +245,7 @@ export async function addEventToGoogle(
   title: string,
   times: EventTimes,
   zone: string,
+  repeat: RepeatChoice = "none",
 ): Promise<calendars.ExternalEvent> {
   await requireSession();
   checkText(calendarId, "An id");
@@ -218,5 +258,6 @@ export async function addEventToGoogle(
     title,
     times: { day: times.day, start: times.start, end: times.end },
     zone: checkZone(zone),
+    repeat,
   });
 }

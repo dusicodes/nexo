@@ -11,7 +11,7 @@ import type { AccountCalendar, OwnerCalendar, SubscriptionCalendar, ExternalEven
 import type { LocalDate } from "@/tasks/local-date";
 import { AccountChip, CONNECT_URL, OUTCOME } from "./calendar-accounts";
 import { DefaultCalendarChoice } from "./calendar-default";
-import { MoveButton, TitleInput } from "./calendar-events";
+import { MoveButton, RepeatButton, RepeatMark, TitleInput } from "./calendar-events";
 import { Swatches } from "./swatches";
 import type { SubscribeProblem, useCalendars } from "./use-calendars";
 import { useConnectOutcome } from "./use-connect-outcome";
@@ -37,6 +37,8 @@ export type OutsideSpan = {
   end: WallClockTime;
   /** True when nexo may move or delete the Event in Google (GLOSSARY.md, Event) and this span is all of it. */
   editable: boolean;
+  /** True for an occurrence of a repeating Event. */
+  repeats: boolean;
 };
 
 /** The shown outside Calendars' timed Events on `day`, in `zone`'s wall-clock time. */
@@ -59,6 +61,7 @@ export function outsideSpansOfDay(
           editable:
             event.editable === true &&
             wallClockAt(Date.parse(event.start), zone).day === wallClockAt(Date.parse(event.end), zone).day,
+          repeats: event.series !== undefined,
         })),
   );
 }
@@ -127,6 +130,7 @@ export function OutsideDayEvents({
   onPress,
   onDelete,
   onMove,
+  onRepeat,
   renamingId,
   onRename,
   onTitle,
@@ -146,6 +150,8 @@ export function OutsideDayEvents({
   onDelete: (span: OutsideSpan) => void;
   /** Starts moving an Event to another Calendar; absent when there is nowhere else for it to go. */
   onMove?: (span: OutsideSpan) => void;
+  /** Opens the Repeat menu for an Event nexo may change. */
+  onRepeat: (span: OutsideSpan) => void;
   /** The Event whose title is being changed. */
   renamingId: string | null;
   onRename: (span: OutsideSpan) => void;
@@ -163,7 +169,7 @@ export function OutsideDayEvents({
       <div
         key={span.id}
         role="group"
-        aria-label={`${span.title}, ${time}, from ${name}`}
+        aria-label={`${span.title}, ${time}${span.repeats ? ", repeats" : ""}, from ${name}`}
         title={aboutEvent(calendars, span.calendarId, span.editable === true)}
         data-calendar-colour={colourOf(calendars, span.calendarId)}
         tabIndex={span.editable ? 0 : undefined}
@@ -212,12 +218,14 @@ export function OutsideDayEvents({
         {height > 34 && (
           <span className="block truncate font-serif text-[11.5px] italic tabular-nums">
             {time}
+            {span.repeats && <RepeatMark />}
             {span.location !== null && ` · ${span.location}`}
           </span>
         )}
         {span.editable && renamingId !== span.id && (
           <>
             {onMove !== undefined && <MoveButton title={span.title} onClick={() => onMove(span)} />}
+            <RepeatButton title={span.title} beside={onMove !== undefined} onClick={() => onRepeat(span)} />
             <button
               type="button"
               aria-label={`Delete ${span.title} from Google`}

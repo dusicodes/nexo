@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { addDays } from "@/calendar/days";
 import { instantAt } from "@/calendar/zones";
-import type { EventTimes } from "@/events/events";
+import type { EventTimes, Scope } from "@/events/events";
+import type { RepeatChoice } from "@/calendar/repeat";
 import type { CalendarColour } from "@/calendar/colours";
 import { isVisible } from "@/calendar/visibility";
 import { shownOnce } from "@/calendar/duplicates";
@@ -26,6 +27,7 @@ import {
   refreshCalendars,
   removeSubscription,
   renameCalendar,
+  setGoogleEventRepeat,
   showCalendar,
   showCalendarAccount,
   type SubscribeFailure,
@@ -173,6 +175,21 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
     setFetches((count) => count + 1);
   };
 
+  /** Reads the outside Events again from nexo's copy, which a write to Google has just brought up to date. */
+  const reread = () => setFetches((count) => count + 1);
+
+  /** The Events a change with `scope` reaches: the one, or every shown occurrence of its repeating Event. */
+  const reached = (event: ExternalEvent, scope: Scope) => {
+    const series = !event.allDay && scope === "all" ? event.series?.id : undefined;
+    return (other: ExternalEvent) =>
+      other.id === event.id ||
+      (series !== undefined && other.calendarId === event.calendarId && !other.allDay && other.series?.id === series);
+  };
+
+  /** Saves a change to Google; one for every occurrence moved the others too, so the Events are read again. */
+  const settle = (scope: Scope, save: Promise<unknown>, message: string) =>
+    save.then(() => scope === "all" && reread(), googleFailed(message));
+
   // Where new Events go: the Default calendar while it can take them, otherwise nexo's own.
   const target: { id: string; fallback: DefaultFallback | null } =
     calendars === null ? { id: NEXO_CALENDAR_ID, fallback: null } : defaultTarget(calendars, chosenDefault);
@@ -194,7 +211,7 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
       });
     },
     /** Makes a new Event in a Google calendar: it shows at once, then Google is told. */
-    addGoogleEvent: (calendarId: string, title: string, times: EventTimes) => {
+    addGoogleEvent: (calendarId: string, title: string, times: EventTimes, repeat: RepeatChoice = "none") => {
       if (title.trim() === "") {
         return;
       }
@@ -210,12 +227,17 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
         end: instantAt(times.day, times.end, zone),
       };
       setEvents((shown) => [...shown, placeholder]);
-      addEventToGoogle(calendarId, title, times, zone).then(
-        (made) =>
+      addEventToGoogle(calendarId, title, times, zone, repeat).then(
+        (made) => {
           // A fetch may already have brought it; keep one copy.
           setEvents((shown) =>
             shown.flatMap((event) => (event.id === placeholder.id ? [made] : event.id === made.id ? [] : [event])),
-          ),
+          );
+          // A repeating Event's other occurrences are in the cache by now.
+          if (repeat !== "none") {
+            reread();
+          }
+        },
         () => {
           setEvents((shown) => shown.filter((event) => event.id !== placeholder.id));
           setError(`Couldn't add “${title.trim()}” to Google. Nothing was saved.`);
@@ -223,7 +245,7 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
       );
     },
     /** Moves a Google Event the owner organises, once confirmed: it shows moved at once, then Google is told. */
-    moveGoogleEvent: (event: ExternalEvent, times: EventTimes) => {
+    moveGoogleEvent: (event: ExternalEvent, times: EventTimes, scope: Scope = "this") => {
       setError(null);
       const zone = ownZone();
       setEvents((shown) =>
@@ -233,19 +255,36 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
             : other,
         ),
       );
-      changeOwnedGoogleEvent(event.calendarId, googleIdOf(event), { times }, zone).catch(
-        googleFailed("Couldn't move that Event in Google."),
+      settle(
+        scope,
+        changeOwnedGoogleEvent(event.calendarId, googleIdOf(event), { times }, zone, scope),
+        "Couldn't move that Event in Google.",
       );
     },
     /** Renames a Google Event the owner organises: it shows renamed at once, then Google is told. */
-    renameGoogleEvent: (event: ExternalEvent, title: string) => {
+    renameGoogleEvent: (event: ExternalEvent, title: string, scope: Scope = "this") => {
       if (title.trim() === "" || title.trim() === event.title) {
         return;
       }
       setError(null);
-      setEvents((shown) => shown.map((other) => (other.id === event.id ? { ...other, title: title.trim() } : other)));
-      changeOwnedGoogleEvent(event.calendarId, googleIdOf(event), { title }, ownZone()).catch(
-        googleFailed("Couldn't rename that Event in Google."),
+      const isReached = reached(event, scope);
+      setEvents((shown) => shown.map((other) => (isReached(other) ? { ...other, title: title.trim() } : other)));
+      settle(
+        scope,
+        changeOwnedGoogleEvent(event.calendarId, googleIdOf(event), { title }, ownZone(), scope),
+        "Couldn't rename that Event in Google.",
+      );
+    },
+    /**
+     * Makes a Google Event, all of its occurrences, repeat by a preset or stop
+     * repeating; `confirmed` says the owner confirmed stopping it. The
+     * occurrences show once Google has worked them out.
+     */
+    setGoogleRepeat: (event: ExternalEvent, repeat: RepeatChoice, confirmed: boolean) => {
+      setError(null);
+      setGoogleEventRepeat(event.calendarId, googleIdOf(event), repeat, ownZone(), confirmed).then(
+        reread,
+        googleFailed("Couldn't change how that Event repeats in Google."),
       );
     },
     /**
@@ -260,12 +299,18 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
           ? { kind: "google", calendarId: from.calendarId, googleEventId: googleIdOf(from) }
           : { kind: "nexo", eventId: from.id };
       if (source.kind === "google") {
-        setEvents((shown) => shown.filter((other) => other.id !== from.id));
+        // A repeating Event moves whole.
+        const isReached = reached(from as ExternalEvent, "all");
+        setEvents((shown) => shown.filter((other) => !isReached(other)));
       }
       try {
         const moved = await moveEventToCalendar(source, to, ownZone(), true);
         if (moved.kind === "google") {
           setEvents((shown) => [...shown.filter((other) => other.id !== moved.event.id), moved.event]);
+          // A repeating Event's other occurrences are in nexo's copy by now.
+          if (!moved.event.allDay && moved.event.series !== undefined) {
+            reread();
+          }
         }
         return moved;
       } catch {
@@ -274,13 +319,16 @@ export function useCalendars(from: LocalDate | null, to: LocalDate | null) {
       }
     },
     /** Deletes a Google Event the owner organises, once confirmed. */
-    deleteGoogleEvent: (event: ExternalEvent) => {
+    deleteGoogleEvent: (event: ExternalEvent, scope: Scope = "this") => {
       setError(null);
-      setEvents((shown) => shown.filter((other) => other.id !== event.id));
-      deleteOwnedGoogleEvent(event.calendarId, googleIdOf(event), true).catch(
+      const isReached = reached(event, scope);
+      setEvents((shown) => shown.filter((other) => !isReached(other)));
+      deleteOwnedGoogleEvent(event.calendarId, googleIdOf(event), true, scope).catch(
         googleFailed("Couldn't delete that Event in Google."),
       );
     },
+    /** Reads the outside Events again from nexo's copy. */
+    reread,
     /** The outside Events of the Calendars shown, one copy of each. */
     events: shownOnce(events, isShown),
     error,

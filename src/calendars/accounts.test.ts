@@ -252,7 +252,9 @@ describe("Calendar accounts", () => {
 
     expect(google.requests.some((request) => request.body.get("grant_type") === "refresh_token")).toBe(true);
     expect(await titles()).toEqual(["Exam", "Winter break"]);
-    const asked = google.requests.findLast((request) => request.url.pathname.endsWith("/events"))!.url.searchParams;
+    const asked = google.requests.findLast(
+      (request) => request.url.pathname.endsWith("/events") && request.url.searchParams.get("singleEvents") === "true",
+    )!.url.searchParams;
     expect([asked.get("singleEvents"), asked.get("timeMin"), asked.get("timeMax")]).toEqual([
       "true",
       "2026-09-24T09:00:00.000Z",

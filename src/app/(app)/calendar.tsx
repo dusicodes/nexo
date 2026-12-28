@@ -12,7 +12,9 @@ import {
 import { dayAgenda, type AgendaEntry } from "@/calendar/agenda";
 import { NEXO_CALENDAR_ID, NEXO_COLOUR, type CalendarColour } from "@/calendar/colours";
 import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
-import type { CalendarEvent, EventTimes } from "@/events/events";
+import { customOf, repeatOf, ruleOfChoice, type RepeatChoice } from "@/calendar/repeat";
+import { wallClockAt } from "@/calendar/zones";
+import type { CalendarEvent, EventTimes, Scope } from "@/events/events";
 import type { ExternalEvent } from "@/calendars/calendars";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
@@ -38,6 +40,7 @@ import { isVisible } from "@/calendar/visibility";
 import { googleTargets } from "@/calendar/targets";
 import type { NexoCalendar } from "@/calendars/calendars";
 import { CalendarPicker, type PickableCalendar } from "./calendar-picker";
+import { RepeatPicker } from "./repeat-picker";
 import { DayTasks, leavingStrip, StripTasks, tasksOfDay } from "./calendar-tasks";
 import { useLocalDate, useMinuteOfDay } from "./clock";
 import { UndoToast } from "./undo-toast";
@@ -83,21 +86,106 @@ export function Calendar() {
   const calendarOf = (item: Movable) => (item.kind === "nexo" ? NEXO_CALENDAR_ID : item.event.calendarId);
   // The Event whose new Calendar is being chosen.
   const [moving, setMoving] = useState<Movable | null>(null);
+  // The Event whose Repeat menu is open (issue #53).
+  const [repeating, setRepeating] = useState<Movable | null>(null);
+  // A change to an occurrence of a repeating Event, waiting for "This event" or "All events".
+  const [scoping, setScoping] = useState<{
+    item: Movable;
+    change: { kind: "move"; times: EventTimes } | { kind: "rename"; title: string } | { kind: "delete" };
+  } | null>(null);
   // A change that cannot be undone, waiting for the owner to confirm it (ADR-0006, principle 6).
   const [pending, setPending] = useState<
-    { kind: "google-delete"; event: ExternalEvent } | { kind: "calendar-move"; item: Movable; to: string } | null
+    | { kind: "google-delete"; event: ExternalEvent }
+    | { kind: "calendar-move"; item: Movable; to: string }
+    | { kind: "stop-repeat"; item: Movable }
+    | null
   >(null);
+  // How an Event repeats, as the Repeat menu says it (issue #53).
+  const seriesOf = (item: Movable): { rule: string | null; firstDay: LocalDate | null } | null =>
+    item.kind === "nexo" ? (item.event.series ?? null) : item.event.allDay ? null : (item.event.series ?? null);
+  const dayOf = ({ kind, event }: Movable): LocalDate =>
+    kind === "nexo" ? event.day : event.allDay ? event.day : wallClockAt(Date.parse(event.start), ownZone()).day;
+  // The presets' words are for the day an Event first happens on.
+  const repeatDay = (item: Movable) => seriesOf(item)?.firstDay ?? dayOf(item);
+  const repeatNow = (item: Movable): "none" | "preset" | "custom" | "unknown" => {
+    const series = seriesOf(item);
+    if (series === null) {
+      return "none";
+    }
+    if (series.rule === null) {
+      return "unknown";
+    }
+    const preset = repeatOf(series.rule, repeatDay(item));
+    return preset !== "custom" ? "preset" : customOf(series.rule, repeatDay(item)) === null ? "unknown" : "custom";
+  };
+  const chooseRepeat = (item: Movable, repeat: RepeatChoice) => {
+    setRepeating(null);
+    if (ruleOfChoice(repeat, repeatDay(item)) === (seriesOf(item)?.rule ?? null)) {
+      return;
+    }
+    if (repeat === "none") {
+      // Stopping a repeat keeps only the first occurrence.
+      setPending({ kind: "stop-repeat", item });
+    } else if (item.kind === "nexo") {
+      calendarEvents.setRepeat(item.event.id, repeat);
+    } else {
+      calendars.setGoogleRepeat(item.event, repeat, false);
+    }
+  };
+  const applyScope = (scope: Scope) => {
+    if (scoping === null) {
+      return;
+    }
+    const { item, change } = scoping;
+    if (item.kind === "nexo") {
+      if (change.kind === "move") {
+        calendarEvents.reschedule(item.event.id, change.times, scope);
+      } else if (change.kind === "rename") {
+        calendarEvents.rename(item.event.id, change.title, scope);
+      } else {
+        calendarEvents.remove(item.event.id, scope);
+      }
+    } else if (change.kind === "move") {
+      calendars.moveGoogleEvent(item.event, change.times, scope);
+    } else if (change.kind === "rename") {
+      calendars.renameGoogleEvent(item.event, change.title, scope);
+    } else {
+      calendars.deleteGoogleEvent(item.event, scope);
+    }
+    setScoping(null);
+  };
+  const scopeMessage = ({ item, change }: NonNullable<typeof scoping>) =>
+    change.kind === "move"
+      ? `Move “${item.event.title}”:`
+      : change.kind === "rename"
+        ? `Rename “${item.event.title}” to “${change.title.trim()}”:`
+        : item.kind === "google"
+          ? `Delete “${item.event.title}” from Google · ${nameOf(item.event.calendarId)}:`
+          : `Delete “${item.event.title}”:`;
+  // A rule nexo cannot read cannot be worked out again for other days, so all of its occurrences only change time.
+  const onlyThis = (change: NonNullable<typeof scoping>) =>
+    change.change.kind === "move" && change.change.times.day !== dayOf(change.item) && repeatNow(change.item) === "unknown";
   const nameOf = (calendarId: string) =>
     calendars.calendars?.find((calendar) => calendar.id === calendarId)?.name ?? "Google";
   const placeOf = (calendarId: string) =>
     calendarId === NEXO_CALENDAR_ID ? "nexo" : `Google · ${nameOf(calendarId)}`;
+  const longDay = (day: LocalDate) => format(day, { weekday: "long", day: "numeric", month: "long" });
   const pendingMessage = (change: NonNullable<typeof pending>) =>
     change.kind === "google-delete"
       ? `Delete “${change.event.title}” from Google · ${nameOf(change.event.calendarId)}?`
-      : `Move “${change.item.event.title}” from ${placeOf(calendarOf(change.item))} to ${placeOf(change.to)}?`;
+      : change.kind === "stop-repeat"
+        ? `Stop “${change.item.event.title}” repeating? Only its first occurrence, on ${longDay(repeatDay(change.item))}, stays.`
+        : `Move “${change.item.event.title}”${seriesOf(change.item) === null ? "" : " and all its occurrences"} from ${placeOf(calendarOf(change.item))} to ${placeOf(change.to)}?`;
   const confirmPending = () => {
     if (pending?.kind === "google-delete") {
       calendars.deleteGoogleEvent(pending.event);
+    } else if (pending?.kind === "stop-repeat") {
+      const { item } = pending;
+      if (item.kind === "nexo") {
+        calendarEvents.setRepeat(item.event.id, "none");
+      } else {
+        calendars.setGoogleRepeat(item.event, "none", true);
+      }
     } else if (pending?.kind === "calendar-move") {
       const { item, to } = pending;
       calendars.moveToCalendar(item.event, to).then((moved) => {
@@ -105,43 +193,66 @@ export function Calendar() {
           calendarEvents.forget(item.event.id);
         }
         if (moved?.kind === "nexo") {
-          calendarEvents.adopt(moved.event);
+          // A repeating Event's other occurrences come with the next read.
+          if (moved.event.series === undefined) {
+            calendarEvents.adopt(moved.event);
+          } else {
+            calendarEvents.reload();
+          }
         }
       });
     }
     setPending(null);
   };
   useEffect(() => {
-    if (pending === null) {
+    if (pending === null && scoping === null && repeating === null) {
       return;
     }
-    const cancel = (key: KeyboardEvent) => key.key === "Escape" && setPending(null);
+    const cancel = (key: KeyboardEvent) => {
+      if (key.key === "Escape") {
+        setPending(null);
+        setScoping(null);
+        setRepeating(null);
+      }
+    };
     document.addEventListener("keydown", cancel);
     return () => document.removeEventListener("keydown", cancel);
-  }, [pending]);
+  }, [pending, scoping, repeating]);
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
   // The Calendar the new Event goes to: the Default calendar unless the owner picks another for it.
   const [draftCalendar, setDraftCalendar] = useState<string>(NEXO_CALENDAR_ID);
+  // How the new Event repeats.
+  const [draftRepeat, setDraftRepeat] = useState<RepeatChoice>("none");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const { drag, pressHours, pressEvent, pressTask } = useEventDrag({
     onDraw: (times) => {
       setDraft({ title: "", ...times });
       setDraftCalendar(calendars.defaultTarget.id);
+      setDraftRepeat("none");
       setRenamingId(DRAFT_ID);
     },
     // The new Event, moved before it is named, is not saved until it is.
     onReschedule: (id, times) => {
       if (id === DRAFT_ID) {
         setDraft((current) => current && { ...current, ...times });
-      } else if (calendarEvents.events.some((other) => other.id === id)) {
+        return;
+      }
+      const own = calendarEvents.events.find((other) => other.id === id);
+      // Not one of nexo's: a Google Event the owner organises, which Google must be told about.
+      const outside = own === undefined ? calendars.events.find((other) => other.id === id && !other.allDay) : undefined;
+      const item: Movable | null =
+        own !== undefined ? { kind: "nexo", event: own } : outside !== undefined ? { kind: "google", event: outside } : null;
+      if (item === null) {
+        return;
+      }
+      if (seriesOf(item) !== null) {
+        // An occurrence of a repeating Event: this one, or all of them?
+        setScoping({ item, change: { kind: "move", times } });
+      } else if (item.kind === "nexo") {
         calendarEvents.reschedule(id, times);
       } else {
-        // Not one of nexo's: a Google Event the owner organises, which Google must be told about.
-        const outside = calendars.events.find((other) => other.id === id && !other.allDay);
-        if (outside !== undefined) {
-          calendars.moveGoogleEvent(outside, times);
-        }
+        calendars.moveGoogleEvent(item.event, times);
       }
     },
     onPlanTask: calendarTasks.plan,
@@ -155,12 +266,16 @@ export function Calendar() {
     if (event.id === DRAFT_ID) {
       const times = { day: event.day, start: event.start, end: event.end };
       if (draftTargets.some((calendar) => calendar.id === draftCalendar && calendar.kind === "account")) {
-        calendars.addGoogleEvent(draftCalendar, title, times);
+        calendars.addGoogleEvent(draftCalendar, title, times, draftRepeat);
       } else {
-        calendarEvents.add(title, times);
+        calendarEvents.add(title, times, draftRepeat);
       }
-    } else if (title.trim() !== event.title) {
-      calendarEvents.rename(event.id, title);
+    } else if (title.trim() !== event.title && title.trim() !== "") {
+      if (event.series !== undefined) {
+        setScoping({ item: { kind: "nexo", event }, change: { kind: "rename", title } });
+      } else {
+        calendarEvents.rename(event.id, title);
+      }
     }
     stopRenaming();
   };
@@ -211,9 +326,25 @@ export function Calendar() {
   // A Google Event being dragged, or moved and waiting to be confirmed, shows where it would land.
   const heldSpan =
     heldTimes(drag);
+  // An occurrence moved and waiting for "This event" or "All events" shows where it would land.
+  const scopedMove =
+    scoping?.change.kind === "move" ? { id: scoping.item.event.id, times: scoping.change.times } : null;
   const outsideSpans = days
     .flatMap((day) => outsideSpansOfDay(day, calendars.events, calendars.isShown, zone))
-    .map((span) => (heldSpan?.id === span.id ? { ...span, ...heldSpan.times } : span));
+    .map((span) => (heldSpan?.id === span.id ? { ...span, ...heldSpan.times } : span))
+    .map((span) => (scopedMove?.id === span.id ? { ...span, ...scopedMove.times } : span));
+  const ownEvents = calendarEvents.events.map((event) =>
+    scopedMove?.id === event.id ? { ...event, ...scopedMove.times } : event,
+  );
+  // The Event whose change waits for the owner's choice or confirmation, drawn pencilled in.
+  const pendingId =
+    scoping !== null
+      ? scoping.item.event.id
+      : pending?.kind === "google-delete"
+        ? pending.event.id
+        : pending !== null
+          ? pending.item.event.id
+          : null;
   const columns = {
     gridTemplateColumns: `44px repeat(${days.length}, minmax(0, 1fr))`,
   };
@@ -274,32 +405,110 @@ export function Calendar() {
 
       <CalendarList calendars={calendars} />
 
-      {draft !== null && renamingId === DRAFT_ID && draftTargets.length > 1 && (
+      {draft !== null && renamingId === DRAFT_ID && (
         <div
           role="group"
-          aria-label="Where the new Event goes"
-          className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-serif text-sm text-muted-foreground italic"
+          aria-label="Where the new Event goes and how it repeats"
+          className="relative mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-serif text-sm text-muted-foreground italic"
         >
-          <span>Enter adds it to</span>
-          <CalendarPicker
-            label="Calendar of the new Event"
-            value={draftCalendar}
-            options={draftTargets}
+          {draftTargets.length > 1 ? (
+            <>
+              <span>Enter adds it to</span>
+              <CalendarPicker
+                label="Calendar of the new Event"
+                value={draftCalendar}
+                options={draftTargets}
+                keepsTitle
+                onChoose={(id) => {
+                  setDraftCalendar(id);
+                  // Back to the title, so Enter saves it there.
+                  document.querySelector<HTMLInputElement>("[data-event-title]")?.focus();
+                }}
+              />
+              {draftCalendar !== NEXO_CALENDAR_ID && <span>in Google</span>}
+            </>
+          ) : (
+            <span>Enter adds it</span>
+          )}
+          <span aria-hidden="true">·</span>
+          <RepeatPicker
+            label="How the new Event repeats"
+            rule={ruleOfChoice(draftRepeat, draft.day)}
+            day={draft.day}
             keepsTitle
-            onChoose={(id) => {
-              setDraftCalendar(id);
-              // Back to the title, so Enter saves it there.
+            onChoose={(repeat) => {
+              setDraftRepeat(repeat);
               document.querySelector<HTMLInputElement>("[data-event-title]")?.focus();
             }}
           />
-          {draftCalendar !== NEXO_CALENDAR_ID && <span>in Google</span>}
+        </div>
+      )}
+
+      {scoping !== null && pending === null && (
+        <div
+          role="group"
+          aria-label="Change this event or all of its occurrences"
+          className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-serif text-sm text-muted-foreground italic"
+        >
+          <span>{scopeMessage(scoping)}</span>
+          <button
+            type="button"
+            autoFocus
+            className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => applyScope("this")}
+          >
+            This event
+          </button>
+          {onlyThis(scoping) ? (
+            <span>Its repeat came from Google and keeps its days, so only this one can move to another day.</span>
+          ) : (
+            <button
+              type="button"
+              className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => applyScope("all")}
+            >
+              All events
+            </button>
+          )}
+          <button
+            type="button"
+            className="rounded italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setScoping(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {repeating !== null && pending === null && scoping === null && (
+        <div
+          role="group"
+          aria-label="How an Event repeats"
+          className="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-serif text-sm text-muted-foreground italic"
+        >
+          <span>“{repeating.event.title}”</span>
+          <RepeatPicker
+            label="How it repeats"
+            rule={seriesOf(repeating)?.rule ?? null}
+            repeats={seriesOf(repeating) !== null}
+            day={repeatDay(repeating)}
+            onChoose={(repeat) => chooseRepeat(repeating, repeat)}
+          />
+          {seriesOf(repeating) !== null && <span>for all its occurrences</span>}
+          <button
+            type="button"
+            className="rounded italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setRepeating(null)}
+          >
+            Cancel
+          </button>
         </div>
       )}
 
       {pending !== null && (
         <div
           role="group"
-          aria-label="Confirm the change in Google"
+          aria-label="Confirm the change"
           className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-serif text-sm text-muted-foreground italic"
         >
           <span>{pendingMessage(pending)}</span>
@@ -309,7 +518,7 @@ export function Calendar() {
             className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={confirmPending}
           >
-            {pending.kind === "google-delete" ? "Delete in Google" : "Move it"}
+            {pending.kind === "google-delete" ? "Delete in Google" : pending.kind === "stop-repeat" ? "Stop repeating" : "Move it"}
           </button>
           <button
             type="button"
@@ -327,7 +536,9 @@ export function Calendar() {
           aria-label="Move an Event to another calendar"
           className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-serif text-sm text-muted-foreground italic"
         >
-          <span>Move “{moving.event.title}” to</span>
+          <span>
+            Move “{moving.event.title}”{seriesOf(moving) !== null && " and all its occurrences"} to
+          </span>
           <CalendarPicker
             label="New calendar"
             value={calendarOf(moving)}
@@ -418,7 +629,7 @@ export function Calendar() {
                 )}
               </div>
               {days.map((day) => {
-                const own = eventsOfDay(day, nexoShown ? calendarEvents.events : [], drag, draft);
+                const own = eventsOfDay(day, nexoShown ? ownEvents : [], drag, draft);
                 const outside = outsideSpans.filter((span) => span.day === day);
                 const timedTasks = tasksOfDay(day, calendarTasks.tasks, held).hours;
                 // Events, Subscription Events and timed Tasks share the day's width where they overlap.
@@ -464,18 +675,24 @@ export function Calendar() {
                       calendars={calendars.calendars}
                       isPast={isPast}
                       heldId={heldId(drag)}
-                      pendingId={
-                        pending?.kind === "google-delete"
-                          ? pending.event.id
-                          : pending?.kind === "calendar-move"
-                            ? pending.item.event.id
-                            : null
-                      }
+                      pendingId={pendingId}
                       onPress={pressEvent}
                       onDelete={(span) => {
                         const outside = outsideEvent(span.id);
-                        if (outside !== undefined) {
+                        if (outside === undefined) {
+                          return;
+                        }
+                        // For a repeating Event, choosing this one or all of them is the confirmation.
+                        if (!outside.allDay && outside.series !== undefined) {
+                          setScoping({ item: { kind: "google", event: outside }, change: { kind: "delete" } });
+                        } else {
                           setPending({ kind: "google-delete", event: outside });
+                        }
+                      }}
+                      onRepeat={(span) => {
+                        const outside = outsideEvent(span.id);
+                        if (outside !== undefined) {
+                          setRepeating({ kind: "google", event: outside });
                         }
                       }}
                       onMove={
@@ -493,7 +710,11 @@ export function Calendar() {
                       onStopRenaming={stopRenaming}
                       onTitle={(span, title) => {
                         const outside = outsideEvent(span.id);
-                        if (outside !== undefined) {
+                        if (outside !== undefined && !outside.allDay && outside.series !== undefined) {
+                          if (title.trim() !== "" && title.trim() !== outside.title) {
+                            setScoping({ item: { kind: "google", event: outside }, change: { kind: "rename", title } });
+                          }
+                        } else if (outside !== undefined) {
                           calendars.renameGoogleEvent(outside, title);
                         }
                         stopRenaming();
@@ -506,6 +727,7 @@ export function Calendar() {
                       placed={placed}
                       hourPx={HOUR_PX}
                       heldId={heldId(drag)}
+                      pendingId={pendingId}
                       renamingId={renamingId}
                       isPast={isPast}
                       onPress={pressEvent}
@@ -518,7 +740,12 @@ export function Calendar() {
                       onDraftTyped={(title) =>
                         setDraft((current) => current && { ...current, title })
                       }
-                      onDelete={(event) => calendarEvents.remove(event.id)}
+                      onDelete={(event) =>
+                        event.series !== undefined
+                          ? setScoping({ item: { kind: "nexo", event }, change: { kind: "delete" } })
+                          : calendarEvents.remove(event.id)
+                      }
+                      onRepeat={(event) => setRepeating({ kind: "nexo", event })}
                     />
                     <DayTasks
                       tasks={timedTasks}

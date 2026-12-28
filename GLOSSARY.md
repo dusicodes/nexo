@@ -29,8 +29,16 @@ A Planned time the Assistant proposes for a Task, shown pencilled in on the Cale
 _Avoid_: Auto-schedule, AI block, recommendation
 
 **Event**:
-Anything on the Calendar with a start and end that is not a Task, such as the gym from 10 to 12, whether the user made it in nexo or it came from a Calendar account or a Subscription; only Events made in nexo, and Events the user organises on a Calendar account with no one else invited, can be moved, renamed, deleted or moved to another Calendar.
+Anything on the Calendar with a start and end that is not a Task, such as the gym from 10 to 12, whether the user made it in nexo or it came from a Calendar account or a Subscription; only Events made in nexo, and Events the user organises on a Calendar account with no one else invited, can be moved, renamed, deleted or moved to another Calendar. An Event may repeat.
 _Avoid_: Time block, appointment, meeting
+
+**Repeating Event**:
+An Event that happens again by a rule, such as every Tuesday, shown as one Occurrence on each day the rule falls on. It is set from the Repeat menu, with a preset or a custom repeat (such as every two weeks on Tuesday and Thursday, six times), and moving it to another Calendar always moves every Occurrence.
+_Avoid_: Recurring event, recurrence
+
+**Occurrence**:
+One showing of a Repeating Event on one day. Moving, renaming or deleting one asks whether the change is for this event alone or for all events.
+_Avoid_: Instance, recurrence
 
 **Default calendar**:
 The Calendar a new Event goes to unless the user picks another for it: nexo's own Calendar, or one of their Google calendars that nexo may write to. It is nexo's own until the user chooses Google. If it can no longer take Events, new Events go to nexo's own and the Calendar says why. An Event made in a Google calendar is an ordinary Google Event; nexo keeps no copy of it.
