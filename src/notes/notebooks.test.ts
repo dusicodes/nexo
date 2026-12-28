@@ -64,6 +64,20 @@ describe("Notebooks", () => {
     expect(await notes.get(A)).toMatchObject({ body: "a", notebookId: null });
   });
 
+  it("searches one Notebook, or every Note", async () => {
+    const uni = await notebooks.make("Uni");
+    await notes.write(A, { title: "Raft", startIn: uni.id });
+    await notes.write(B, { body: "**raft** again" });
+    await notes.write(C, { title: "Other" });
+
+    expect((await notes.search("raft", null)).map((note) => note.id)).toEqual([A, B]);
+    expect((await notes.search("raft", uni.id)).map((note) => note.id)).toEqual([A]);
+    expect((await notes.search("raft", null))[1].found).toEqual({
+      title: null,
+      body: { before: "", match: "raft", after: " again" },
+    });
+  });
+
   it("moves a Note without calling that an edit", async () => {
     const uni = await notebooks.make("Uni");
     await notes.write(A, { title: "A" });

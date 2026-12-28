@@ -26,10 +26,13 @@ const tool =
 export function NotebookRow({
   notebooks: { notebooks, viewing, view, make, rename, remove },
   over,
+  onChoose,
 }: {
   notebooks: Notebooks;
   /** Where a Note held over the row would be dropped; undefined when none would. */
   over: string | null | undefined;
+  /** Another Notebook, or All, was picked. */
+  onChoose: () => void;
 }) {
   const [naming, setNaming] = useState<"new" | "viewed" | null>(null);
   const viewed = notebooks.find((notebook) => notebook.id === viewing);
@@ -37,6 +40,7 @@ export function NotebookRow({
   const choose = (id: string | null) => {
     setNaming(null);
     view(id);
+    onChoose();
   };
 
   return (
@@ -87,7 +91,7 @@ export function NotebookRow({
               if ("refusal" in named) {
                 return named.refusal;
               }
-              view(named.notebook.id);
+              choose(named.notebook.id);
               return null;
             }}
             onDone={() => setNaming(null)}

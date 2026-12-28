@@ -20,6 +20,11 @@ export function firstLine(body: string): string {
   return "";
 }
 
+/** All the words of a Note's body on one line, without Markdown marks. */
+export function plainText(body: string): string {
+  return textOf(parseMarkdown(body)).replace(/\s+/g, " ").trim();
+}
+
 function textOf(node: JSONContent): string {
   if (node.type === "text") {
     return node.text ?? "";

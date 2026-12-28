@@ -38,6 +38,19 @@ export async function loadNotes(limit?: number): Promise<notes.NoteListing[]> {
   return notes.list(limit);
 }
 
+/** Searches the Notes in one Notebook, or all of them for null. */
+export async function searchNotes(
+  query: string,
+  notebookId: string | null,
+): Promise<notes.FoundNote[]> {
+  await requireSession();
+  if (typeof query !== "string") {
+    throw new Error("What to search for must be text.");
+  }
+  checkNotebookId(notebookId);
+  return notes.search(query, notebookId);
+}
+
 export async function loadNote(id: string): Promise<notes.Note> {
   await requireSession();
   checkId(id);

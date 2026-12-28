@@ -3,7 +3,8 @@
 import { useRef, useState } from "react";
 import { cn } from "cn";
 import { editedLabel } from "@/notes/edited";
-import type { Backlink, NoteListing } from "@/notes/notes";
+import type { Backlink, FoundNote, NoteListing } from "@/notes/notes";
+import type { Marked } from "@/notes/search";
 import { cleanTitle, titleKey, type TitleClash } from "@/notes/titles";
 import type { LocalDate } from "@/tasks/local-date";
 import { useLocalDate } from "./clock";
@@ -11,6 +12,7 @@ import { useSaveState } from "./note-drafts";
 import { NoteEditor } from "./note-editor";
 import { HeldNoteChip, NotebookRow, NoteNotebook, useNoteDrag } from "./notebooks";
 import { UndoToast } from "./undo-toast";
+import { useNoteSearch } from "./use-note-search";
 import { useNotes, type OpenNote } from "./use-notes";
 
 const quiet =
@@ -49,6 +51,7 @@ export function Notes({ item }: { item: string | null }) {
   // The Note just started here, whose editor takes the caret.
   const [started, setStarted] = useState(false);
 
+  const search = useNoteSearch(books.viewing, viewed);
   const { held, press, swallowClick } = useNoteDrag((id, notebookId) =>
     books.move(id, books.notebooks.find((notebook) => notebook.id === notebookId) ?? null),
   );
@@ -61,6 +64,7 @@ export function Notes({ item }: { item: string | null }) {
     void openNote(id);
   };
   const start = () => {
+    search.clear();
     setStarted(true);
     setReading(true);
     startNote();
@@ -94,10 +98,20 @@ export function Notes({ item }: { item: string | null }) {
                 New Note
               </button>
             </div>
-            {notes !== null && <NotebookRow notebooks={books} over={held?.over} />}
-            {viewed !== null && day !== null && (
+            <NoteSearch
+              search={search}
+              where={
+                books.notebooks.find((notebook) => notebook.id === books.viewing)?.name ??
+                "your Notes"
+              }
+              onOpen={choose}
+            />
+            {notes !== null && (
+              <NotebookRow notebooks={books} over={held?.over} onChoose={search.clear} />
+            )}
+            {search.shown !== null && day !== null && (
               <NoteList
-                notes={viewed}
+                notes={search.shown}
                 openId={open?.id ?? null}
                 day={day}
                 onChoose={choose}
@@ -105,7 +119,12 @@ export function Notes({ item }: { item: string | null }) {
                 onClickCapture={swallowClick}
               />
             )}
-            {books.viewing !== null && viewed?.length === 0 && (
+            {(search.nothing || search.failed) && (
+              <p role="status" className="font-serif text-[15px] text-muted-foreground italic">
+                {search.failed ? "Couldn't search just now." : "Nothing matches that."}
+              </p>
+            )}
+            {books.viewing !== null && viewed?.length === 0 && search.query.trim() === "" && (
               <p className="font-serif text-[15px] text-muted-foreground italic">
                 No Notes here yet. Write one, or move one here.
               </p>
@@ -138,7 +157,7 @@ export function Notes({ item }: { item: string | null }) {
                   onClick={() => {
                     setStarted(false);
                     setReading(false);
-                    deleteOpen();
+                    deleteOpen(search.shown);
                   }}
                 >
                   Delete
@@ -196,6 +215,45 @@ export function Notes({ item }: { item: string | null }) {
   );
 }
 
+/** Where the owner types what to look for; Enter opens the first Note found. */
+function NoteSearch({
+  search: { query, search, first },
+  where,
+  onOpen,
+}: {
+  search: ReturnType<typeof useNoteSearch>;
+  /** The name of what is searched. */
+  where: string;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <input
+      type="search"
+      value={query}
+      placeholder={`Search ${where}…`}
+      aria-label={`Search ${where}`}
+      className="mb-3 block w-full rounded-[10px] bg-muted px-[11px] py-[7px] text-base outline-none placeholder:font-serif placeholder:text-faint placeholder:italic focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+      onChange={(event) => search(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          void first().then((id) => id !== null && onOpen(id));
+        }
+      }}
+    />
+  );
+}
+
+function MarkedText({ text: { before, match, after } }: { text: Marked }) {
+  return (
+    <>
+      {before}
+      <mark className="bg-transparent text-link">{match}</mark>
+      {after}
+    </>
+  );
+}
+
 function NoteList({
   notes,
   openId,
@@ -204,7 +262,8 @@ function NoteList({
   onPress,
   onClickCapture,
 }: {
-  notes: NoteListing[];
+  /** The Notes to list; those a search found show where. */
+  notes: (NoteListing | FoundNote)[];
   openId: string | null;
   day: LocalDate;
   onChoose: (id: string) => void;
@@ -214,34 +273,41 @@ function NoteList({
 }) {
   return (
     <ul className="-mx-2.5 flex flex-col gap-0.5" onClickCapture={onClickCapture}>
-      {notes.map((note) => (
-        <li key={note.id}>
-          <button
-            type="button"
-            aria-current={note.id === openId ? "true" : undefined}
-            className={cn(
-              "block w-full rounded-[10px] px-2.5 py-1.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
-              note.id === openId && "md:bg-muted",
-            )}
-            onPointerDown={(event) => onPress(event, note)}
-            onClick={() => onChoose(note.id)}
-          >
-            <span className="flex items-baseline justify-between gap-2.5">
-              <span className="truncate text-[15px]">{listedName(note)}</span>
-              <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
-                {editedLabel(note.editedAt, day)}
-              </span>
-            </span>
-            <span className="block truncate text-[13px] text-muted-foreground">
-              {note.title === "" ? (
-                <span className="font-serif italic">Untitled</span>
-              ) : (
-                note.firstLine || " "
+      {notes.map((note) => {
+        const found = "found" in note ? note.found : null;
+        return (
+          <li key={note.id}>
+            <button
+              type="button"
+              aria-current={note.id === openId ? "true" : undefined}
+              className={cn(
+                "block w-full rounded-[10px] px-2.5 py-1.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+                note.id === openId && "md:bg-muted",
               )}
-            </span>
-          </button>
-        </li>
-      ))}
+              onPointerDown={(event) => onPress(event, note)}
+              onClick={() => onChoose(note.id)}
+            >
+              <span className="flex items-baseline justify-between gap-2.5">
+                <span className="truncate text-[15px]">
+                  {found?.title ? <MarkedText text={found.title} /> : listedName(note)}
+                </span>
+                <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
+                  {editedLabel(note.editedAt, day)}
+                </span>
+              </span>
+              <span className="block truncate text-[13px] text-muted-foreground">
+                {found?.body ? (
+                  <MarkedText text={found.body} />
+                ) : note.title === "" ? (
+                  <span className="font-serif italic">Untitled</span>
+                ) : (
+                  note.firstLine || " "
+                )}
+              </span>
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }

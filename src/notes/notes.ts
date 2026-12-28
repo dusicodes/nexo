@@ -4,6 +4,7 @@ import { notebooks, notes } from "@/db/schema";
 import { isBlank } from "./blank";
 import { firstLine } from "./first-line";
 import { lineLinkingTo, renameLinks } from "./links";
+import { searchIn, type Found } from "./search";
 import { cleanTitle, freeTitle, titleKey } from "./titles";
 
 /**
@@ -33,6 +34,9 @@ export type NoteListing = Omit<Note, "body"> & {
   /** The first words of the body, without Markdown marks; empty when there are none. */
   firstLine: string;
 };
+
+/** A Note a search found, with where. */
+export type FoundNote = NoteListing & { found: Found };
 
 /**
  * What to change in a Note; what is left out stays as it is. `startIn` is the
@@ -96,18 +100,39 @@ export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
  * nothing is left in is not listed: it is about to be thrown away.
  */
 export async function list(limit?: number): Promise<NoteListing[]> {
-  const query = getDb()
+  const query = listed();
+  return (await (limit === undefined ? query : query.limit(limit))).map(toListing);
+}
+
+const listed = (notebookId: string | null = null) =>
+  getDb()
     .select()
     .from(notes)
-    .where(or(ne(notes.title, ""), ne(sql`trim(${notes.body})`, "")))
+    .where(
+      and(
+        or(ne(notes.title, ""), ne(sql`trim(${notes.body})`, "")),
+        notebookId === null ? undefined : eq(notes.notebookId, notebookId),
+      ),
+    )
     .orderBy(desc(notes.updatedAt), desc(notes.seq));
-  const rows = await (limit === undefined ? query : query.limit(limit));
-  return rows.map((row) => ({
-    id: row.id,
-    title: row.title,
-    firstLine: firstLine(row.body),
-    notebookId: row.notebookId,
-    editedAt: row.updatedAt.toISOString(),
+
+const toListing = (row: Row): NoteListing => ({
+  id: row.id,
+  title: row.title,
+  firstLine: firstLine(row.body),
+  notebookId: row.notebookId,
+  editedAt: row.updatedAt.toISOString(),
+});
+
+/**
+ * The Notes that hold `query`, ignoring case: those with it in the title
+ * first, then the rest, each most recently edited first. Looks in one
+ * Notebook, or in every Note for null.
+ */
+export async function search(query: string, notebookId: string | null): Promise<FoundNote[]> {
+  return searchIn(await listed(notebookId), query).map(({ note, found }) => ({
+    ...toListing(note),
+    found,
   }));
 }
 

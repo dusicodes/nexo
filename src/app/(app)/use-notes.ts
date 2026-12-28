@@ -343,14 +343,15 @@ export function useNotes(first: string | null) {
     }
   };
 
-  const deleteOpen = () => {
+  /** Deletes the open Note and opens the next of `shown`, the Notes in the list. */
+  const deleteOpen = (shown: NoteListing[] | null) => {
     const note = current.current;
     if (note === null) {
       return;
     }
     setMessage(null);
-    const listed = notes?.find((shown) => shown.id === note.id);
-    const next = viewed?.find((shown) => shown.id !== note.id);
+    const listed = notes?.find((other) => other.id === note.id);
+    const next = shown?.find((other) => other.id !== note.id);
     unlist(note.id);
     show(null);
     if (next !== undefined) {
