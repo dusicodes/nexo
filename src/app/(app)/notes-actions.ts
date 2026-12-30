@@ -4,6 +4,7 @@ import type { NameProblem } from "@/notes/notebook-names";
 import * as notebooks from "@/notes/notebooks";
 import * as notes from "@/notes/notes";
 import * as suggestedTitles from "@/notes/suggested-titles";
+import * as vimMotions from "@/notes/vim-switch";
 import { isLocalDate } from "@/tasks/local-date";
 import type { TitleClash } from "@/notes/titles";
 import { requireSession } from "./require-session";
@@ -111,6 +112,12 @@ export async function saveNote(id: string, changes: notes.NoteChanges): Promise<
 export async function loadSuggestedTitles(): Promise<boolean> {
   await requireSession();
   return suggestedTitles.isOn();
+}
+
+/** Whether a Note's body takes Vim motions (issue #70); on unless switched off. */
+export async function loadVimMotions(): Promise<boolean> {
+  await requireSession();
+  return vimMotions.isOn();
 }
 
 export async function switchSuggestedTitles(on: boolean): Promise<void> {

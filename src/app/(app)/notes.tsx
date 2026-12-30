@@ -7,7 +7,9 @@ import { entryName, JOURNAL } from "@/notes/journal";
 import type { Backlink, FoundNote, NoteListing } from "@/notes/notes";
 import type { Marked } from "@/notes/search";
 import { PROVIDER_NAME } from "@/ai/provider-name";
+import { suggestionKey } from "@/notes/suggestion-key";
 import { cleanTitle, freeTitle, SUGGESTION_SENDS, titleKey, type TitleClash } from "@/notes/titles";
+import type { Mode } from "@/notes/vim";
 import type { LocalDate } from "@/tasks/local-date";
 import { useLocalDate } from "./clock";
 import { noteDrafts, useSaveState } from "./note-drafts";
@@ -37,6 +39,7 @@ export function Notes({ item }: { item: string | null }) {
     suggesting,
     switchSuggestions,
     dismissSuggestion,
+    vim,
     opening,
     clash,
     message,
@@ -201,6 +204,7 @@ export function Notes({ item }: { item: string | null }) {
                 day={day}
                 clash={clash}
                 suggestion={suggestion}
+                vim={vim}
                 onDismissSuggestion={dismissSuggestion}
                 autoFocus={started}
                 notebook={
@@ -258,6 +262,7 @@ export function Notes({ item }: { item: string | null }) {
           <span>[] : checkbox</span>
           <span>[[ or @ : link to a Note</span>
           {suggesting === true && <span>Tab : take a Suggested title</span>}
+          {vim && <span>Esc : Vim keys</span>}
         </footer>
       </div>
 
@@ -390,6 +395,7 @@ function OpenNoteView({
   clash,
   suggestion,
   onDismissSuggestion,
+  vim,
   autoFocus,
   notebook,
   onTitle,
@@ -408,6 +414,8 @@ function OpenNoteView({
   /** The Suggested title on offer, or null. */
   suggestion: string | null;
   onDismissSuggestion: () => void;
+  /** Whether the body takes Vim motions. */
+  vim: boolean;
   autoFocus: boolean;
   /** Says which Notebook the Note is in, and moves it. */
   notebook: React.ReactNode;
@@ -422,6 +430,7 @@ function OpenNoteView({
   onFollow: (title: string) => void;
 }) {
   const [title, setTitle] = useState(note.title);
+  const [mode, setMode] = useState<Mode>("insert");
   const page = useRef<HTMLDivElement>(null);
 
   const toBody = () => page.current?.querySelector<HTMLElement>(".note-body")?.focus();
@@ -434,20 +443,15 @@ function OpenNoteView({
   const offered = suggestion !== null && title === "" && note.day === null ? suggestion : null;
   // Checked against the other titles again on accepting: one may have been taken since.
   const accept = (offered: string) => take(freeTitle(offered, titles));
-  /** Tab accepts a Suggested title and Escape dismisses it; true if the key was for one. */
-  const suggestionKey = (event: React.KeyboardEvent) => {
-    if (offered === null || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) {
-      return false;
-    }
-    if (event.key === "Tab") {
-      accept(offered);
-      return true;
-    }
-    if (event.key === "Escape") {
+  /** Acts on a key for a Suggested title, in the title or the body; true if the key was for one. */
+  const forSuggestion = (event: React.KeyboardEvent, where: "title" | "body") => {
+    const action = offered === null ? null : suggestionKey(event, where, vim);
+    if (action === "accept") {
+      accept(offered!);
+    } else if (action === "dismiss") {
       onDismissSuggestion();
-      return true;
     }
-    return false;
+    return action !== null;
   };
 
   return (
@@ -473,7 +477,7 @@ function OpenNoteView({
             if (event.nativeEvent.isComposing) {
               return;
             }
-            if (suggestionKey(event)) {
+            if (forSuggestion(event, "title")) {
               event.preventDefault();
             } else if (event.key === "Enter") {
               event.preventDefault();
@@ -526,6 +530,9 @@ function OpenNoteView({
           )}
         </p>
         {clash === null && notebook}
+        {mode !== "insert" && (
+          <span className="ml-auto font-serif italic">{mode === "normal" ? "Normal" : "Visual"}</span>
+        )}
       </div>
       <div className="mt-5">
         <NoteEditor
@@ -535,7 +542,9 @@ function OpenNoteView({
           linkable={titles.filter((other) => titleKey(other) !== titleKey(title))}
           onChange={onBody}
           onFollow={onFollow}
-          onKeyAfterMenu={suggestionKey}
+          onKeyAfterMenu={(event) => forSuggestion(event, "body")}
+          vim={vim}
+          onMode={setMode}
         />
       </div>
       {backlinks.length > 0 && <Backlinks links={backlinks} onOpen={onOpen} />}

@@ -6,8 +6,12 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { noteExtensions } from "@/notes/extensions";
 import { parseMarkdown, writeMarkdown } from "@/notes/markdown";
+import { VimMotions, vimKey, type Mode, type RegisterBox } from "@/notes/vim";
 import { EditorMenuList, menuAt, type EditorMenu } from "./editor-menu";
 import { unresolvedLinks } from "./unresolved-links";
+
+/** Vim's one register, in memory, shared by every Note opened on the page. */
+const register: RegisterBox = { current: null };
 
 /**
  * A Note's body, always shown as it reads rather than as Markdown, and handed
@@ -22,9 +26,15 @@ export function NoteEditor({
   onChange,
   onFollow,
   onKeyAfterMenu,
+  vim,
+  onMode,
 }: {
   body: string;
   autoFocus: boolean;
+  /** Whether the body takes Vim motions (issue #70); read when the editor appears. */
+  vim: boolean;
+  /** Vim's mode changed. */
+  onMode?: (mode: Mode) => void;
   /** Every title a Note has: a Link to any other is an Unresolved Link. */
   titles: string[];
   /** The titles to offer for a new Link, the latest first. */
@@ -46,6 +56,8 @@ export function NoteEditor({
   const [chosen, setChosen] = useState(0);
 
   const [unresolved] = useState(unresolvedLinks);
+  const [vimOn] = useState(vim);
+  const mode = useRef<Mode>("insert");
   // Where a menu was closed with Escape; it stays closed until that place is left.
   const dismissed = useRef<number | null>(null);
 
@@ -54,6 +66,7 @@ export function NoteEditor({
       ...noteExtensions,
       unresolved.extension,
       Placeholder.configure({ placeholder: "Start writing…" }),
+      ...(vimOn ? [VimMotions.configure({ register })] : []),
     ],
     content: opened,
     autofocus: autoFocus ? "end" : false,
@@ -94,7 +107,13 @@ export function NoteEditor({
       }
     },
     onTransaction: ({ editor }) => {
-      const next = menuAt(editor, linkable);
+      const now = vimKey.getState(editor.state)?.mode ?? "insert";
+      if (now !== mode.current) {
+        mode.current = now;
+        onMode?.(now);
+      }
+      // The menus open only where typing goes in: never in Vim's Normal or Visual.
+      const next = now === "insert" ? menuAt(editor, linkable) : null;
       if (next?.from !== dismissed.current) {
         dismissed.current = null;
         setMenu(next);

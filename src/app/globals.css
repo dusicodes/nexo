@@ -315,3 +315,10 @@ html[data-welcome-seen] .welcome-overlay {
   font-style: italic;
   color: var(--faint);
 }
+
+/* Vim motions (issue #70): in Normal the caret is a block, and in Visual only the selection shows. */
+.note-body.vim-normal,
+.note-body.vim-visual,
+.note-body.vim-visual-line { caret-color: transparent; }
+.note-body:focus .vim-caret { background: var(--foreground); color: var(--background); border-radius: 1px; }
+.note-body .vim-caret-empty { display: inline-block; width: 0.55em; height: 1.2em; vertical-align: text-bottom; }

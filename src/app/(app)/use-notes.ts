@@ -18,6 +18,7 @@ import {
   loadNotebooks,
   loadNotes,
   loadSuggestedTitles,
+  loadVimMotions,
   restoreNote,
   switchSuggestedTitles,
   undoRename,
@@ -76,6 +77,8 @@ export function useNotes(first: string | null) {
   const [suggesting, setSuggesting] = useState<boolean | null>(null);
   // The same, for timers set before the last render.
   const suggestingNow = useRef(false);
+  // Whether a Note's body takes Vim motions; on until known otherwise, as unset means on.
+  const [vim, setVim] = useState(true);
   // Waits for typing in the open Note to stop before asking for a Suggested title.
   const suggestTimer = useRef<number | undefined>(undefined);
 
@@ -120,14 +123,16 @@ export function useNotes(first: string | null) {
   useEffect(() => {
     let wanted = true;
     const start = async () => {
-      const [loaded, notebooks, on] = await Promise.all([
+      const [loaded, notebooks, on, vimOn] = await Promise.all([
         loadNotes(),
         loadNotebooks(),
         loadSuggestedTitles(),
+        loadVimMotions(),
       ]);
       if (!wanted) {
         return;
       }
+      setVim(vimOn);
       setNotes(loaded);
       setNotebooks(notebooks);
       setSuggesting(on);
@@ -582,6 +587,8 @@ export function useNotes(first: string | null) {
     suggesting,
     switchSuggestions,
     dismissSuggestion,
+    /** Whether a Note's body takes Vim motions. */
+    vim,
     opening,
     clash,
     message,

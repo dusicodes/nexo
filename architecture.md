@@ -147,6 +147,7 @@ Boundary rules:
 | Exporting Notes | `GET /api/notes/export` (issue #62, ADR-0004), which checks the session itself as the proxy leaves `/api` open: `everyNote` in the Notes module reads every stored Note, oldest first, with its Notebook's name, and a pure function (`src/notes/export-names.ts`) names one `.md` file per Note, holding the body exactly as stored, in a folder per Notebook. Untitled Notes are numbered, characters file names can't hold become "-", and clashing names, even by case alone, get a number. Zipped with `fflate` and sent as `nexo-notes.zip`. Naming and the route are tested | `implemented` |
 | The Journal | Not a `notebooks` row: an Entry is a Note with a nullable, unique `notes.journal_day`, the owner's local day as `YYYY-MM-DD` text sent by the browser (D11), so the database holds a day to at most one Entry. Read and written through the Notes module (`notes.ts`, `notebooks.ts`, the pure `journal.ts`, issue #63). A write with `startOn` starts the day's Entry, titled with the date ("Friday 18 December 2026") and in no Notebook; if the day has its Entry already, or another Note has that title, what is written is kept as a plain untitled Note instead. An Entry's title is refused any change, a move to a Notebook is refused, and no Note can be moved into the Journal. An Entry with no body counts as empty, so it is not listed and is thrown away when left. Search takes the Journal as one more place (`JOURNAL`), listing Entries by day, and export puts Entries in a `Journal` folder. Restoring a deleted Entry whose day or title was taken meanwhile brings it back as a plain Note. Tested against in-memory PGlite with the real migrations | `implemented` |
 | Suggested titles | Two columns on `notes` (migration `0010_suggested_titles`): `suggested_title`, the one on offer, and `title_asked`, so one is made once per untitled stretch; typing a title clears both, and so does switching off. The switch is a `settings` key (`notes.suggestedTitles`), read and written only through `src/notes/suggested-titles.ts` (issue #64). Tested against in-memory PGlite with a mocked AI SDK model | `implemented` |
+| Vim motions | A Tiptap extension of nexo's own (`src/notes/vim.ts`, issue #70) holding Insert, Normal and Visual in a ProseMirror plugin; `press` takes one key and changes the editor through transactions. A line is a block that holds text (paragraph, heading, list item, code block), and motions and text objects are pure functions over those lines (`src/notes/vim-lines.ts`). Whole-block commands take the list item, or a quote or list holding nothing else. One unnamed register in memory, shared by the page's editors. A visit to Insert is one undo step: its transactions share one history `composition`; each Normal command closes the history first. `j` and `k` go by lines as the browser shows them (`coordsAtPos`/`posAtCoords`), by blocks off screen. The switch is a `settings` key (`notes.vimMotions`, unset means on), read through `src/notes/vim-switch.ts`; off, the extension is not added. Tested on an `EditorState` with sample Notes, without a browser; lines as shown, the block caret and the menus' keys were checked by hand | `implemented` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
 - **Data ownership:** each module writes its entities only through repositories. The UI
@@ -242,7 +243,11 @@ seconds after typing stops in an untitled Note, and two seconds after a quick No
 written, the page saves the text, then asks the server, never while offline; a failed call
 says nothing. The suggestion shows faded in the title's place, as "Title?" in the list and
 the Panel; Tab accepts it from the title, the body (after the Link and command menu) or the
-quick-capture line, Escape dismisses it, clicking accepts. The shell, the Notes view and the Calendar view themselves have no automated
+quick-capture line, Escape dismisses it, clicking accepts. With Vim motions on (issue #70),
+Escape in the body goes to Normal instead and never dismisses a Suggested title; Tab still
+accepts one in any mode. A Note opens in Insert; in Normal the caret is a block and the line
+under the title says "Normal" or "Visual". The `/` and `[[` menus open only in Insert and
+keep their keys, Escape included, while open. The shell, the Notes view and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -611,6 +616,9 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-30 - Vim motions in a Note's body (issue #70, spec #55): nexo's own Tiptap
+  extension, on unless `notes.vimMotions` is false; no toggle on the page yet (#67). Updates
+  sections 6 and 7.
 - 2026-12-30 - Suggested titles (issue #64, spec #55): the first background AI use, behind
   its own switch under the Notes list, checked on the server. `notes.suggested_title` and
   `notes.title_asked` (migration `0010_suggested_titles`). Updates sections 6, 7, 8, 12 and 13.
