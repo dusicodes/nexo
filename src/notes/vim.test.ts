@@ -276,6 +276,10 @@ describe("operators", () => {
     expect(after(note, keys)).toBe(expected);
   });
 
+  it("stops dw at the end of the line before an indented block", () => {
+    expect(after("on|e\n\n  two", "dw")).toBe("o|n\n\n  two");
+  });
+
   it("joins the blocks a stretch crosses", () => {
     expect(after("on|e\n\ntwo", "vjd")).toBe("o|n");
   });
@@ -303,6 +307,11 @@ describe("operators", () => {
     expect(selected(type(normal("one t|wo three"), "vaw"))).toBe("two ");
     expect(selected(type(normal("|one, two"), "vf,"))).toBe("one,");
     expect(type(normal("one t|wo three"), "vip").vim().mode).toBe("visual-line");
+  });
+
+  it("widens a Visual selection further with each text object", () => {
+    expect(selected(type(normal("a|b cd ef"), "vawaw"))).toBe("ab cd ");
+    expect(selected(type(normal("|ab cd ef"), "veaw"))).toBe("ab cd");
   });
 
   it("takes counts for Visual's motions", () => {
@@ -339,6 +348,14 @@ describe("text objects", () => {
     ["dap", "one\n\nt|wo\n\nthree", "one\n\n|three"],
   ])("%s in %j", (keys, note, expected) => {
     expect(after(note, keys)).toBe(expected);
+  });
+
+  it("takes counts", () => {
+    expect(after("a|b cd ef gh", "d2aw")).toBe("|ef gh");
+    expect(after("a|b cd ef gh", "2daw")).toBe("|ef gh");
+    expect(after("a|b cd ef", "c3iwX")).toBe("X| ef");
+    expect(after("f(a, (b|), c)", "d2i(")).toBe("f(|)");
+    expect(selected(type(normal("a|b cd ef"), "v2aw"))).toBe("ab cd ");
   });
 
   it("matches brackets and quotes within the block", () => {

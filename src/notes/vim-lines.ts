@@ -56,6 +56,15 @@ export type Motion = { key: string; char?: string };
 /** The last `f`, `F`, `t` or `T`, for `;` and `,`. */
 export type Find = { char: string; forward: boolean; till: boolean };
 
+/** What `f`, `F`, `t` or `T` and a character look for. */
+export const findOf = (key: string, char: string): Find => ({
+  char,
+  forward: key === "f" || key === "t",
+  till: key === "t" || key === "T",
+});
+
+export type Operator = "d" | "c" | "y";
+
 /**
  * Where a motion goes. An exclusive one stops short of its place when taken by
  * an operator, an inclusive one takes the character there, and a linewise one
@@ -191,7 +200,7 @@ function find(line: Line, pos: number, { char, forward, till }: Find, count: num
 }
 
 /**
- * Where a motion goes from `pos`, `count` times. `taken` says an operator
+ * Where a motion goes from `pos`, `count` times. `operator` says an operator
  * takes it, which lets `l` and `$` reach a line's end and makes `cw` stop at
  * its word's end. Null where it cannot go, as an `f` that finds nothing.
  * `j` and `k` here go by lines of the document; the editor goes by lines as shown.
@@ -201,11 +210,11 @@ export function move(
   pos: number,
   { key, char }: Motion,
   count: number,
-  { taken, lastFind }: { taken?: string; lastFind?: Find | null } = {},
+  { operator, lastFind }: { operator?: Operator; lastFind?: Find | null } = {},
 ): Target | null {
   const index = lineAt(lines, pos);
   const line = lines[index];
-  const last = taken ? line.end : lastChar(line);
+  const last = operator ? line.end : lastChar(line);
   switch (key) {
     case "h":
       return { pos: Math.max(line.start, pos - count), kind: "exclusive" };
@@ -245,14 +254,14 @@ export function move(
         if (lower === "w") {
           // `cw` on a word changes it, not the space after it (as `ce`).
           at =
-            taken === "c" && step === count - 1 && kind(flat.text[at], big) > 0
+            operator === "c" && step === count - 1 && kind(flat.text[at], big) > 0
               ? endOfThisWord(flat.text, at, big) + 1
               : nextWord(flat.text, at, big);
         } else {
           at = lower === "e" ? wordEnd(flat.text, at, big) : wordBack(flat.text, at, big);
         }
       }
-      if (lower === "w" && !taken && at >= flat.text.length) {
+      if (lower === "w" && !operator && at >= flat.text.length) {
         at = flat.text.length - 1;
       }
       return { pos: fromFlat(lines, flat, Math.max(0, at)), kind: lower === "e" ? "inclusive" : "exclusive" };
@@ -266,7 +275,7 @@ export function move(
       const wanted =
         key === ";" || key === ","
           ? lastFind && (key === ";" ? lastFind : { ...lastFind, forward: !lastFind.forward })
-          : { char: char ?? "", forward: key === "f" || key === "t", till: key === "t" || key === "T" };
+          : findOf(key, char ?? "");
       if (!wanted) {
         return null;
       }
@@ -292,10 +301,45 @@ const PAIRS: Record<string, [string, string]> = {
   B: ["{", "}"],
 };
 
+/** The brackets around `at`, looking back from it for an open one not yet closed. */
+function enclosing(text: string, at: number, [open, close]: [string, string]): [number, number] | null {
+  let depth = 0;
+  let from = -1;
+  for (let i = at; i >= 0; i -= 1) {
+    if (text[i] === close) {
+      depth += 1;
+    } else if (text[i] === open) {
+      if (depth === 0) {
+        from = i;
+        break;
+      }
+      depth -= 1;
+    }
+  }
+  if (from === -1) {
+    return null;
+  }
+  depth = 0;
+  for (let i = from + 1; i < text.length; i += 1) {
+    if (text[i] === open) {
+      depth += 1;
+    } else if (text[i] === close) {
+      if (depth === 0) {
+        return [from, i];
+      }
+      depth -= 1;
+    }
+  }
+  return null;
+}
+
 export const OBJECT_KEYS = new Set(["w", "W", "p", '"', "'", "`", ...Object.keys(PAIRS)]);
 
-/** The text object `i`/`a` plus `key` around `pos`, within its line; null where there is none. */
-export function textObject(lines: Line[], pos: number, around: boolean, key: string): Taken | null {
+/**
+ * The text object `i`/`a` plus `key` around `pos`, within its line, `count`
+ * words or brackets out; null where there is none.
+ */
+export function textObject(lines: Line[], pos: number, around: boolean, key: string, count = 1): Taken | null {
   const index = lineAt(lines, pos);
   const line = lines[index];
   const { text } = line;
@@ -336,13 +380,28 @@ export function textObject(lines: Line[], pos: number, around: boolean, key: str
     while (to < text.length && kind(text[to], big) === here) {
       to += 1;
     }
-    if (here === 0 && around) {
-      // On blanks, `aw` takes them and the word after.
+    // Each count more takes the next run: for `iw` a word or blanks, for `aw` a word and its blanks.
+    const run = () => {
       const next = kind(text[to], big);
-      while (next > 0 && to < text.length && kind(text[to], big) === next) {
+      while (to < text.length && kind(text[to], big) === next) {
         to += 1;
       }
+    };
+    if (here === 0 && around) {
+      // On blanks, `aw` takes them and the word after.
+      for (let time = 0; time < count; time += 1) {
+        run();
+        if (time + 1 < count) {
+          run();
+        }
+      }
       return span(from, to);
+    }
+    for (let time = 1; time < count && to < text.length; time += 1) {
+      run();
+      if (around && to < text.length) {
+        run();
+      }
     }
     return withBlanks(from, to);
   }
@@ -363,35 +422,15 @@ export function textObject(lines: Line[], pos: number, around: boolean, key: str
   }
   const pair = PAIRS[key];
   if (pair !== undefined) {
-    const [open, close] = pair;
-    let depth = 0;
-    let from = -1;
-    for (let i = text[at] === close ? at - 1 : at; i >= 0; i -= 1) {
-      if (text[i] === close) {
-        depth += 1;
-      } else if (text[i] === open) {
-        if (depth === 0) {
-          from = i;
-          break;
-        }
-        depth -= 1;
-      }
+    let found = enclosing(text, text[at] === pair[1] ? at - 1 : at, pair);
+    for (let time = 1; time < count && found !== null; time += 1) {
+      found = enclosing(text, found[0] - 1, pair);
     }
-    if (from === -1) {
+    if (found === null) {
       return null;
     }
-    depth = 0;
-    for (let i = from + 1; i < text.length; i += 1) {
-      if (text[i] === open) {
-        depth += 1;
-      } else if (text[i] === close) {
-        if (depth === 0) {
-          return around ? span(from, i + 1) : span(from + 1, i);
-        }
-        depth -= 1;
-      }
-    }
-    return null;
+    const [from, to] = found;
+    return around ? span(from, to + 1) : span(from + 1, to);
   }
   return null;
 }

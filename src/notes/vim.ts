@@ -5,15 +5,18 @@ import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } 
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
   firstNonBlank,
+  lastChar,
   lineAt,
   linesOf,
   move,
   OBJECT_KEYS,
   onChar,
   textObject,
+  findOf,
   type Find,
   type Line,
   type Motion,
+  type Operator,
   type Target,
 } from "./vim-lines";
 
@@ -65,11 +68,11 @@ type TextObj = { around: boolean; key: string };
 
 type Command =
   | { kind: "move"; count: number; counted: boolean; motion: Motion }
-  | { kind: "operate"; op: string; count: number; counted: boolean; on: "lines" | { motion: Motion } | { object: TextObj } }
-  | { kind: "object"; object: TextObj }
+  | { kind: "operate"; op: Operator; count: number; counted: boolean; on: "lines" | { motion: Motion } | { object: TextObj } }
+  | { kind: "object"; count: number; object: TextObj }
   | { kind: "act"; count: number; key: string };
 
-const OPERATORS = new Set(["d", "c", "y"]);
+const OPERATORS = new Set<string>(["d", "c", "y"] satisfies Operator[]);
 const NORMAL_ACTS = new Set(["i", "a", "I", "A", "o", "O", "x", "D", "p", "P", "u", "<C-r>", "v", "V"]);
 const VISUAL_ACTS = new Set(["d", "c", "y", "x", "p", "P", "v", "V"]);
 const MOTIONS = new Set(["h", "l", "j", "k", "w", "W", "b", "B", "e", "E", "0", "$", "^", "G", ";", ","]);
@@ -125,7 +128,7 @@ function parse(keys: string[], visual: boolean): Command | "more" | null {
     if (i >= keys.length) {
       return "more";
     }
-    const at = { kind: "operate" as const, op: key, count: Math.min(MOST, n * (second ?? 1)), counted: first !== null || second !== null };
+    const at = { kind: "operate" as const, op: key as Operator, count: Math.min(MOST, n * (second ?? 1)), counted: first !== null || second !== null };
     if (keys[i] === key) {
       i += 1;
       return done({ ...at, on: "lines" });
@@ -139,7 +142,7 @@ function parse(keys: string[], visual: boolean): Command | "more" | null {
   }
   if (visual && (key === "i" || key === "a")) {
     const taken = object();
-    return taken === "more" || taken === null ? taken : done({ kind: "object", object: taken });
+    return taken === "more" || taken === null ? taken : done({ kind: "object", count: n, object: taken });
   }
   if ((visual ? VISUAL_ACTS : NORMAL_ACTS).has(key)) {
     i += 1;
@@ -231,10 +234,10 @@ function travel(
   pos: number,
   motion: Motion,
   count: number,
-  taken: string | undefined,
+  operator: Operator | undefined,
   shown: ShownLines | undefined,
 ): { target: Target; vim: Vim } | null {
-  if ((motion.key === "j" || motion.key === "k") && taken === undefined) {
+  if ((motion.key === "j" || motion.key === "k") && operator === undefined) {
     const down = motion.key === "j";
     let at = pos;
     let goal = vim.goal;
@@ -257,13 +260,11 @@ function travel(
     }
     return { target: { pos: at, kind: "linewise" }, vim: { ...vim, goal } };
   }
-  const target = move(lines, pos, motion, count, { taken, lastFind: vim.lastFind });
+  const target = move(lines, pos, motion, count, { operator, lastFind: vim.lastFind });
   if (target === null) {
     return null;
   }
-  const lastFind = FINDS.has(motion.key)
-    ? { char: motion.char ?? "", forward: motion.key === "f" || motion.key === "t", till: motion.key === "t" || motion.key === "T" }
-    : vim.lastFind;
+  const lastFind = FINDS.has(motion.key) ? findOf(motion.key, motion.char ?? "") : vim.lastFind;
   return { target, vim: { ...vim, lastFind, goal: null } };
 }
 
@@ -272,11 +273,13 @@ function run(view: VimView, lines: Line[], vim: Vim, command: Command, register:
   const visual = vim.mode !== "normal";
   const pos = visual ? vim.head : onChar(lines, state.selection.head);
   const nothing = () => commit(view, state.tr, vim);
+  // `G` with no count goes to the last line.
+  const countOf = (motion: Motion, { count, counted }: { count: number; counted: boolean }) =>
+    motion.key === "G" && !counted ? 0 : count;
 
   if (command.kind === "move") {
     const { motion } = command;
-    const count = motion.key === "G" && !command.counted ? 0 : command.count;
-    const moved = travel(lines, vim, pos, motion, count, undefined, shown);
+    const moved = travel(lines, vim, pos, motion, countOf(motion, command), undefined, shown);
     if (moved === null) {
       return nothing();
     }
@@ -289,13 +292,17 @@ function run(view: VimView, lines: Line[], vim: Vim, command: Command, register:
   }
 
   if (command.kind === "object") {
-    const taken = textObject(lines, pos, command.object.around, command.object.key);
+    // A selection of more than one character grows by the object after it.
+    const widen = vim.head > vim.anchor && vim.mode === "visual";
+    const line = lines[lineAt(lines, pos)];
+    const from = widen ? Math.min(pos + 1, lastChar(line)) : pos;
+    const taken = textObject(lines, from, command.object.around, command.object.key, command.count);
     if (taken === null) {
       return nothing();
     }
     const next: Vim = taken.linewise
-      ? { ...vim, mode: "visual-line", anchor: taken.from, head: taken.to }
-      : { ...vim, anchor: taken.from, head: Math.max(taken.from, taken.to - 1) };
+      ? { ...vim, mode: "visual-line", anchor: widen ? vim.anchor : taken.from, head: taken.to }
+      : { ...vim, anchor: widen ? vim.anchor : taken.from, head: Math.max(taken.from, taken.to - 1) };
     return commit(view, state.tr.setSelection(visualSelection(state.doc, lines, next)), next);
   }
 
@@ -306,7 +313,7 @@ function run(view: VimView, lines: Line[], vim: Vim, command: Command, register:
       return lineOp(view, lines, vim, op, here, Math.min(lines.length - 1, here + command.count - 1), pos, register);
     }
     if ("object" in on) {
-      const taken = textObject(lines, pos, on.object.around, on.object.key);
+      const taken = textObject(lines, pos, on.object.around, on.object.key, command.count);
       if (taken === null) {
         return nothing();
       }
@@ -314,8 +321,7 @@ function run(view: VimView, lines: Line[], vim: Vim, command: Command, register:
         ? lineOp(view, lines, vim, op, here, here, pos, register)
         : charOp(view, lines, vim, op, taken.from, taken.to, register);
     }
-    const count = on.motion.key === "G" && !command.counted ? 0 : command.count;
-    const moved = travel(lines, vim, pos, on.motion, count, op, shown);
+    const moved = travel(lines, vim, pos, on.motion, countOf(on.motion, command), op, shown);
     if (moved === null) {
       return nothing();
     }
@@ -329,8 +335,8 @@ function run(view: VimView, lines: Line[], vim: Vim, command: Command, register:
     const last = lineAt(lines, to);
     if (target.kind === "inclusive") {
       to = Math.min(to + 1, lines[last].end);
-    } else if (last > lineAt(lines, from) && to === lines[last].start) {
-      // An exclusive motion that ends at the start of a later line stops at the end of the one before.
+    } else if (last > lineAt(lines, from) && lines[last].text.slice(0, to - lines[last].start).trim() === "") {
+      // An exclusive motion that ends at the start of a later line, or in its first blanks, stops at the end of the one before.
       to = lines[last - 1].end;
     }
     return charOp(view, lines, moved.vim, op, from, to, register);
@@ -352,7 +358,7 @@ function run(view: VimView, lines: Line[], vim: Vim, command: Command, register:
     if (key === "p" || key === "P") {
       return replaceVisual(view, lines, vim, first, last, key === "p", register);
     }
-    const op = key === "x" ? "d" : key;
+    const op = (key === "x" ? "d" : key) as Operator;
     if (vim.mode === "visual-line") {
       return lineOp(view, lines, vim, op, a, b, pos, register);
     }
@@ -413,7 +419,7 @@ function toNormal(view: VimView, tr: Transaction, vim: Vim, at: number) {
 }
 
 /** `d`, `c` or `y` on the characters from `from` to `to`. */
-function charOp(view: VimView, lines: Line[], vim: Vim, op: string, from: number, to: number, register: RegisterBox) {
+function charOp(view: VimView, lines: Line[], vim: Vim, op: Operator, from: number, to: number, register: RegisterBox) {
   const { state } = view;
   if (from === to && op !== "c") {
     return toNormal(view, state.tr, vim, from);
@@ -458,7 +464,7 @@ function toLineFrom(view: VimView, tr: Transaction, vim: Vim, at: number) {
 }
 
 /** `d`, `c` or `y` on lines `a` to `b`, as whole blocks. */
-function lineOp(view: VimView, lines: Line[], vim: Vim, op: string, a: number, b: number, pos: number, register: RegisterBox) {
+function lineOp(view: VimView, lines: Line[], vim: Vim, op: Operator, a: number, b: number, pos: number, register: RegisterBox) {
   const { state } = view;
   const { doc } = state;
   const from = blockOf(doc, lines[a]).from;
