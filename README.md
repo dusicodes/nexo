@@ -111,6 +111,7 @@ Each area is labeled with its current status. Nothing in the "planned" rows is s
 | Architecture documentation | `architecture.md` describing the technical design | Foundation, in progress |
 | Daily planning loop | Assistant plans the day from todos and produces a daily summary | Planned, v1 focus |
 | Today and Tasks | A calm page of the day's Tasks; AI summaries come later | In progress, v1 focus ([spec #29](https://github.com/dusicodes/nexo/issues/29)) |
+| Notes | Notes in Markdown that link to each other, grouped in Notebooks, searchable and exportable, with a Journal of one Entry a day; Suggested titles come next | In progress, v1 focus ([spec #55](https://github.com/dusicodes/nexo/issues/55)) |
 | GitHub dashboard | Unfinished PRs, pending reviews, next-build suggestions | Planned, v1 focus |
 | Reading list | Save and organize articles to read later | Planned, v1 focus |
 | Unified inbox | One triage view for work, school, and personal streams | Planned, after v1 |
@@ -196,8 +197,8 @@ the auth configuration, and the AI/MCP seams. The first product screen is in
 progress: after signing in, the home page is **Today**, where you write, edit and
 delete the day's Tasks, add Details under them with Checklist items you can tick, and
 tick Tasks done. Open Tasks from earlier days carry over onto Today (see `GLOSSARY.md`
-for the terms). Today opens as the Focus with the Calendar as a Panel beside it; click
-the Panel to open the Calendar's Week and Day views, where you draw your own Events
+for the terms). Today opens as the Focus with the Calendar and Notes as Panels beside it;
+click the Calendar Panel to open the Calendar's Week and Day views, where you draw your own Events
 across the hours, drag them to move or resize them, rename them and delete them with
 undo; the Calendar Panel names the next one today. A Task can have a Planned time, set
 on Today; on the Calendar timed Tasks sit in the hours and the rest in each day's top
@@ -211,6 +212,18 @@ Event shows that calendar beside its title, and you can pick another before pres
 Enter. An Event in Google is written there and is an ordinary Google Event. Your own
 Google Events can be dragged and renamed in nexo; deleting one, or moving any Event to
 another calendar (the ⇄ button on it), asks first. Tasks stay in nexo.
+The Notes Panel lists your latest Notes, and its line writes
+a quick Note when you press Enter, wherever you are; as the Focus, Notes
+is a list beside the Note you have open. Markdown turns into headings, lists and
+checkboxes as you type, `/` at the start of a line offers the same, and Notes save on
+their own. Type `[[` or `@` to link to another Note; renaming a Note updates the Links to
+it, and each Note lists the ones that link to it. Group Notes in Notebooks with the row of
+names above the list: `+` makes one, and you move a Note by dragging it onto a name or from
+the line under its title. The search field finds words in titles and bodies, in the
+Notebook you are viewing or in every Note under All. "Export all as .md" under the list
+downloads every Note as `.md` files in one zip, a folder per Notebook. The Journal, last
+in the row, keeps one Entry a day: "Today's Entry" opens today's, or starts one titled with
+the date, and an Entry left empty is thrown away.
 
 ### Requirements
 

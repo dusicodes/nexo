@@ -51,8 +51,8 @@ calendar, email, reading, and code in one quiet place, plus an assistant that tu
 day's inputs into a plan. One user, one data set, no sharing or team machinery. Source of
 truth: `PRD.md`.
 
-**v1 direction (selected):** the daily planning loop with calendar, GitHub and reading
-inputs, built in that order after Tasks. The calendar shows nexo's own Events and timed
+**v1 direction (selected):** the daily planning loop with calendar, Notes, GitHub and
+reading inputs, built in that order after Tasks. The calendar shows nexo's own Events and timed
 Tasks, Subscriptions (ICS links) and Google Calendar accounts, read first and writable
 later; the assistant plans the day from the todo list, proposes when to do the day's
 Tasks, and produces a daily summary; a git dashboard
@@ -69,8 +69,9 @@ proposal must change or the principle must be deliberately revisited.
    wherever possible. Local features work without a network; providers are sources and
    sinks, never the system of record.
 2. **Privacy by default.** User content leaves the device only through an explicit,
-   user-initiated call to a specific provider. No content telemetry, no engagement
-   analytics on user data.
+   user-initiated call to a specific provider, or through a background AI use the user has
+   switched on by name, each off until then (ADR-0005). No content telemetry, no
+   engagement analytics on user data.
 3. **Calm, modern, minimal UI.** Quiet by design, no engagement dark patterns. The
    interface presents a plan, not a feed of interruptions.
 4. **Web-first with a Tauri 2 desktop path.** The Next.js web app is the primary surface
@@ -140,14 +141,23 @@ Boundary rules:
 | Calendars and Subscriptions | `subscriptions` table and the nexo Calendar's on/off switch (a `settings` key), read and written only through the Calendars module (`src/calendars/calendars.ts`, issue #43). Adding a Subscription fetches its link on the server first and refuses one that does not give an iCal calendar; a `webcal://` link is read as `https://`. The row keeps the calendar text from the last fetch that worked (the provider cache, see section 14) and when it was fetched; a failed refresh keeps that copy and marks the Subscription as failing. Its Events are read out of the copy for the range the Calendar shows, by pure functions in `src/calendar/ics.ts` over `ical.js`: repeating Events (RRULE, RDATE, EXDATE, changed and cancelled occurrences) are expanded only for that range, timed Events come out as UTC instants with each occurrence's clock time read in its own zone (the calendar's own VTIMEZONE where it has one, which ical.js also uses to match an UNTIL, EXDATE or RECURRENCE-ID given in UTC; an IANA TZID it does not define through the runtime's Intl data; floating times in the browser's zone), and all-day Events as days (D12). Known limits: with an IANA TZID the calendar does not define, a UTC UNTIL, EXDATE or RECURRENCE-ID is compared without the zone; a repeat is expanded from its first occurrence and stops after 20,000, so an old hourly series may show nothing. One copy that cannot be read hides only its own Events. The parsed copy is kept in server memory per fetch. Tested with fixture `.ics` files (`src/calendar/fixtures/`), and the module against in-memory PGlite with a fake `fetch`; no test reaches a real link | `implemented` |
 | Calendar accounts | `calendar_accounts` and `account_calendars` tables, read and written only through the Calendars module (`src/calendars/accounts.ts`, behind `calendars.ts`, issue #44). An account row holds Google's refresh token, encrypted with `BETTER_AUTH_SECRET` and never sent to the browser; access tokens are not stored. The account has its own on/off switch, over each calendar's. Each of its calendars keeps the owner's colour and on/off switch (a refresh changes only the name, and adds and removes calendars as Google's list does) and one copy of its Events as JSON: instants or days (D12). The copy covers 90 days back to 400 days ahead of the fetch, with repeating Events expanded by Google; the Calendar shows nothing from an account outside that window. Cancelled occurrences and "working location" entries are left out. Disconnecting deletes the account and, by cascade, its calendars and copies, and asks Google to revoke the token (which ends nexo's whole grant for that Google account, sign-in consent included; an open session is unaffected). A calendar that cannot be read keeps its last copy; a token Google no longer takes keeps the copies and asks the owner to connect again. Google's calendar colour becomes the nearest of nexo's five. Each account records whether the owner granted write access (`can_write`), and each calendar whether Google lets the owner edit it (`editable`, from `accessRole`); a Calendar is writable when both hold. Cached timed Events carry `editable` when nexo may change them (see Google Events written by nexo). Each calendar is marked `main` when it is the account's own, the one named by its address. Tested against in-memory PGlite with a fake Google; connecting real accounts was checked by the owner, refresh across days was not | `implemented` |
 | Google Events written by nexo | No table of their own (ADR-0006, issue #45). The Calendars module writes Google directly (`src/calendars/owned.ts`, `moving.ts`), always `sendUpdates=none`, and updates the calendar's cached copy at once; the next fetch settles it. A new Event is made in nexo's own Calendar or a writable Google calendar, and one made in Google is then a plain Google Event, with no nexo copy or link. The owner's own single timed Google Events with no one else invited (`isOwnSingleEvent`) can be moved, renamed and deleted. Moving an Event between Calendars (nexo's own and Google, either way, or Google to Google) makes it in the new Calendar first, so a refusal changes nothing, then takes it out of the old one; a Google Event moving into nexo takes its wall-clock times in the owner's zone. Deleting in Google and moving between Calendars throw `ConfirmationNeededError` unless the caller says the owner confirmed. The Default calendar is a `settings` key (`calendar.default`), nexo's own until the owner chooses a Google calendar; which Calendar new Events actually go to, and why it falls back to nexo's own, is pure functions in `src/calendar/targets.ts`, tested. The `google_links` table of the first build (ADR-0003) is gone: migration `0010` deleted the nexo copy of each Event pushed under it, keeping Google's, and `0011` dropped the table. Tested against in-memory PGlite with a fake Google; creating, moving between Calendars, renaming, dragging and deleting were also checked by hand against the real Google Calendar API | `implemented` |
+| Notes | `notes` table, read and written only through the Notes module (`src/notes/notes.ts`, issue #57). A body is Markdown text (D14, ADR-0004) within a defined subset: two heading levels, bullet and numbered lists, `- [ ]` checkboxes, quotes, code, rules, bold, italic, http(s) links, and Links to Notes; anything else is kept as literal text. The editor is Tiptap. Its own Markdown support changed 13 of 34 samples of the subset when loaded and saved, so `src/notes/markdown.ts` reads with Tiptap's reader limited to the subset and writes with a writer of nexo's own, which uses the plainest text that reads back the same (bold or italic that Markdown cannot express, as inside a word beside brackets, gives way to the plain words); the round trip is an automated test. Titles are unique ignoring case through a nullable unique `title_key` (untitled Notes have none), and a taken one is refused with a free one offered. The browser makes a new Note's id, so it is stored only once something is written in it; a Note left empty is not listed and is thrown away when the owner leaves it. Saving the same text again does not count as an edit. Deleting returns a snapshot that restores, as for Tasks, under a free title if the old one was taken meanwhile. Tested against in-memory PGlite with the real migrations | `implemented` |
+| Links between Notes | A Link is `[[Title]]` in the body and nowhere else (issue #59). Finding and rewriting them are pure functions over Markdown (`src/notes/links.ts`) that step over code, `[[Title\|text]]` and `![[Title]]`; a test holds them to finding the same Links the editor shows. Titles drop `[`, `]` and `\|` so that any title can be linked. Replacing a title rewrites the Links to the Note in the same transaction, without counting as an edit of the Notes they are in, and returns their old bodies so the rename can be undone; giving a first title or clearing one rewrites nothing. Backlinks are found by reading the bodies that hold `[[`, not stored | `implemented` |
+| Notebooks | `notebooks` table and a nullable `notes.notebook_id`, read and written only through the Notes module (`src/notes/notebooks.ts`, issue #58), so a Note is in one Notebook or none. Names are unique ignoring case through `name_key`, at most 24 characters, and "All" and "Journal" are refused (`src/notes/notebook-names.ts`). A Note joins the Notebook named by the write that starts it; after that only a move changes it, which is not an edit. Deleting a Notebook takes its Notes out of it (the foreign key sets null) and returns a snapshot that puts back the Notebook and its Notes, except those moved elsewhere since. Tested against in-memory PGlite with the real migrations | `implemented` |
+| Searching Notes | `search` in the Notes module (issue #60): reads the Notes of one Notebook or all, and matches titles and bodies in a pure function (`src/notes/search.ts`) over the text as it reads, without Markdown marks, ignoring case. Title matches come first. No index is kept: 500 Notes of 2,000 characters took about 0.2 s. Tested | `implemented` |
+| Exporting Notes | `GET /api/notes/export` (issue #62, ADR-0004), which checks the session itself as the proxy leaves `/api` open: `everyNote` in the Notes module reads every stored Note, oldest first, with its Notebook's name, and a pure function (`src/notes/export-names.ts`) names one `.md` file per Note, holding the body exactly as stored, in a folder per Notebook. Untitled Notes are numbered, characters file names can't hold become "-", and clashing names, even by case alone, get a number. Zipped with `fflate` and sent as `nexo-notes.zip`. Naming and the route are tested | `implemented` |
+| The Journal | Not a `notebooks` row: an Entry is a Note with a nullable, unique `notes.journal_day`, the owner's local day as `YYYY-MM-DD` text sent by the browser (D11), so the database holds a day to at most one Entry. Read and written through the Notes module (`notes.ts`, `notebooks.ts`, the pure `journal.ts`, issue #63). A write with `startOn` starts the day's Entry, titled with the date ("Friday 18 December 2026") and in no Notebook; if the day has its Entry already, or another Note has that title, what is written is kept as a plain untitled Note instead. An Entry's title is refused any change, a move to a Notebook is refused, and no Note can be moved into the Journal. An Entry with no body counts as empty, so it is not listed and is thrown away when left. Search takes the Journal as one more place (`JOURNAL`), listing Entries by day, and export puts Entries in a `Journal` folder. Restoring a deleted Entry whose day or title was taken meanwhile brings it back as a plain Note. Tested against in-memory PGlite with the real migrations | `implemented` |
+| Suggested titles | Two columns on `notes` (migration `0012_notes`): `suggested_title`, the one on offer, and `title_asked`, so one is made once per untitled stretch; typing a title clears both, and so does switching off. The switch is a `settings` key (`notes.suggestedTitles`), read and written only through `src/notes/suggested-titles.ts` (issue #64). Tested against in-memory PGlite with a mocked AI SDK model | `implemented` |
+| Vim motions | A Tiptap extension of nexo's own (`src/notes/vim.ts`, issue #70) holding Insert, Normal and Visual in a ProseMirror plugin; `press` takes one key and changes the editor through transactions. A line is a block that holds text (paragraph, heading, list item, code block), and motions and text objects are pure functions over those lines (`src/notes/vim-lines.ts`). Whole-block commands take the list item, or a quote or list holding nothing else. One unnamed register in memory, shared by the page's editors. A visit to Insert is one undo step: its transactions share one history `composition`; each Normal command closes the history first. `j` and `k` go by lines as the browser shows them (`coordsAtPos`/`posAtCoords`), by blocks off screen. The switch is a `settings` key (`notes.vimMotions`, unset means on), read through `src/notes/vim-switch.ts`; off, the extension is not added. Tested on an `EditorState` with sample Notes, without a browser; lines as shown, the block caret and the menus' keys were checked by hand | `implemented` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
 - **Data ownership:** each module writes its entities only through repositories. The UI
   and the AI tool layer mutate data through the same repositories; no ad-hoc SQL anywhere.
-- **Repositories so far:** the Tasks module, the Events module and the Calendars module.
-  The Today page reaches Tasks through Server Functions (`src/app/(app)/today-actions.ts`) and the
+- **Repositories so far:** the Tasks module, the Events module, the Calendars module and the
+  Notes module. The Today page reaches Tasks through Server Functions (`src/app/(app)/today-actions.ts`) and the
   Calendar reaches Events through `src/app/(app)/calendar-actions.ts` and Calendars through
-  `src/app/(app)/calendars-actions.ts`; each Server
+  `src/app/(app)/calendars-actions.ts`, and Notes are reached through
+  `src/app/(app)/notes-actions.ts`; each Server
   Function checks the session itself before calling the module. Assistant tools calling the same module is
   `selected` (D4).
 - **Sync-ready by construction:** because every read and write passes through
@@ -161,10 +171,12 @@ Boundary rules:
 of ADR-0001 (`src/app/(app)/shell.tsx`). One feature is the Focus and each other one is a
 Panel showing a summary; clicking a Panel focuses it, and the Focus remounts, so each
 feature loads its own data whether it is the Focus or a Panel (Today's Panel calls the
-same Server Functions as the Today page). Features so far: Today and the Calendar. While the
+same Server Functions as the Today page). Features so far: Today, the Calendar and Notes. A Panel can
+open one thing in its feature, such as a Note, which the Focus is given as `item`. While the
 Calendar is the Focus the Panels float from the bottom corner, below its controls, so
 Today's Tasks stay tickable (dragging them from the Today Panel onto the Calendar is
-not built). Below 1280px a nav
+not built). While Notes is the Focus with its list showing, the page keeps clear of the
+Panels' side instead, until Panels can tuck. Below 1280px a nav
 bar replaces the Panels. The browser clock (`src/app/(app)/clock.ts`) is shared by Today
 and the Calendar. The Calendar's day arithmetic (weeks Monday to Sunday, Week and Day
 views, the heading) is pure functions in `src/calendar/days.ts`, and its wall-clock
@@ -201,7 +213,42 @@ refreshed like Subscriptions'. An Event that two outside Calendars both carry sh
 not compared. Connecting leaves the page for Google and returns to the
 Calendar saying how it went (`use-connect-outcome.ts`). Once a Google calendar can take Events, the Calendar list says where new Events go: nexo or Google, with the account's main calendar chosen and any writable one selectable (`calendar-default.tsx`). A new Event drawn on the grid names its Calendar beside the title, the Default calendar chosen, and a list grouped by account picks another without ending the title (`calendar-picker.tsx`); Enter saves it there. A button on an Event, nexo's own or a Google one nexo may change, moves it to another Calendar after a confirmation, and Google Events are renamed like nexo's own. These were checked by hand in a browser against a real Google account, at 1400px and 500px wide. The round trip through Google has
 was checked by the owner with real accounts; the chips and menu were checked by hand in a
-browser. The shell and the Calendar view themselves have no automated
+browser. Notes (issue #57, `src/app/(app)/notes.tsx`, `use-notes.ts`) show the list beside
+the open Note, or the Note alone; on a narrow screen they are two steps. The editor
+(`note-editor.tsx`) turns Markdown into the real thing as it is typed, and `/` at the
+start of a line opens a menu of block kinds (`block-menu.tsx`). Titles and bodies save as the
+owner types, through one queue for the whole page (`src/notes/drafts.ts`, tested) that outlives
+the Notes Focus: a save that fails is retried and its text kept, and the browser asks
+before closing with text unsaved. A title is saved only when the owner is done with it
+(Enter, leaving the field, or hiding the window), as a new title renames and half a one
+must not. Typing `[[` or `@` offers titles to link to (`editor-menu.tsx`). A Link shows as
+one piece and opens its Note when clicked, or starts it if no Note has the title; those
+are drawn faded from the list of titles on the page (`unresolved-links.ts`). "Linked
+from" lists the Backlinks under the body. A row of Notebooks above the list (`notebooks.tsx`,
+`use-notebooks.ts`, issue #58) shows only the Notes of the one picked; a Note is moved by
+dragging it from the list onto a name, with a mouse or pen, or from the line under its
+title, and either can be undone. A search field over the row (`use-note-search.ts`, issue #60)
+lists what matches in the Notebook being viewed, a moment after typing pauses. The Journal
+(issue #63) sits last in the row and can't be renamed, deleted or dropped on; viewed, it
+lists Entries by day, the latest first, and "Today's Entry" (or "New Note") opens today's
+Entry or starts it. If another Note already has the date as its title, the page offers to
+open that Note. An Entry's title can't be edited, it is not dragged, and the line under its
+title says "in Journal" instead of offering a move. A line in
+the Notes Panel (`notes-summary.tsx`, issue #61) writes a quick untitled Note, in no
+Notebook, without leaving the Focus; a retry after a failed save keeps the same id. "Export
+all as .md" under the list saves what is still being typed, then fetches the zip, so a
+failed export says so without leaving the page. Suggested titles (issue #64): "Suggested
+titles: off" under the list opens a card saying what is sent, with the switch (there, as in
+the mockup, until the Settings sheet of issue #67 lands; ADR-0005 puts it in Settings). About two
+seconds after typing stops in an untitled Note, and two seconds after a quick Note is
+written, the page saves the text, then asks the server, never while offline; a failed call
+says nothing. The suggestion shows faded in the title's place, as "Title?" in the list and
+the Panel; Tab accepts it from the title, the body (after the Link and command menu) or the
+quick-capture line, Escape dismisses it, clicking accepts. With Vim motions on (issue #70),
+Escape in the body goes to Normal instead and never dismisses a Suggested title; Tab still
+accepts one in any mode. A Note opens in Insert; in Normal the caret is a block and the line
+under the title says "Normal" or "Visual". The `/` and `[[` menus open only in Insert and
+keep their keys, Escape included, while open. The shell, the Notes view and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -260,10 +307,22 @@ provider data before it is cached into the local database.
   events). Runs without per-action confirmation within the current session.
 - **Class L (local mutation):** create/update/delete local data (tasks, notes, reading
   list). Runs with lightweight confirmation or an undo affordance; the exact UX is `proposed`.
+  Assistant tools over the Notes module would split the same way: reading and searching Notes
+  in class R, writing them in class L (`proposed`).
 - **Class W (external write):** anything that changes an external account (send email,
   create a calendar event, comment on or merge a PR). Requires explicit per-action
   confirmation rendered by the UI, and is disabled by default until the user enables the
   integration's write scope.
+
+**Background AI uses (`implemented`, D15, ADR-0005):** an AI call the user did not start runs
+only if its own named switch is on. Suggested titles is the first: once per untitled Note,
+after a pause in typing, it sends that Note's body (up to 2,000 characters) and the other
+Notes' titles to the provider. The result is only offered; accepting it is the user's act.
+The check belongs on the server, in front of the provider call, not only in the page.
+Built in `src/notes/suggested-titles.ts` (issue #64), through the AI SDK seam
+(`src/ai/agent.ts`) with no tools: the Note's text is fenced as untrusted, and only the
+reply's first line is kept, as a plain-text title of at most 60 characters, made free of
+the other titles' names ("Meeting 2") and checked again on accepting.
 
 **Enforcement:** the tool registry enforces these classes mechanically. Prompts are not
 the enforcement layer: model output is untrusted input, and no prompt can elevate a tool
@@ -423,7 +482,13 @@ accounts can be connected, showing all their calendars (issue #44). A new Event 
 Default calendar, nexo's own or a Google calendar, or another the owner picks for it; one in
 Google is written there and is a plain Google Event. The owner's own Google Events can be
 moved, renamed and deleted, and any Event moved between Calendars; deletes and moves between
-Calendars are confirmed (issue #45, ADR-0006). Today is
+Calendars are confirmed (issue #45, ADR-0006). Notes can be
+written, edited and deleted with undo, and the latest ones show in a Notes Panel (issue
+#57), and link to each other with `[[Title]]`, shown from both ends and kept through a
+rename (issue #59), and be grouped in Notebooks (issue #58), searched (issue #60), written quickly from the
+Notes Panel (issue #61) and exported as `.md` files (issue #62), and a Journal keeps an
+Entry a day (issue #63), and untitled Notes can be given a Suggested title once the owner
+switches those on (issue #64). Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -448,9 +513,9 @@ out-of-scope sections, and change only with the PRD):
 - **Phase 1, v1:** in order: todo list (Today); calendar, starting with the Focus/Panel
   shell and nexo's own Events and timed Tasks, then Subscriptions, then read-only Google
   Calendar accounts, then Google writes, plus Suggested times (AI time-blocking, issue
-  #46) as its own Calendar slice once Tasks have Planned times; read-first GitHub
+  #46) as its own Calendar slice once Tasks have Planned times; Notes; read-first GitHub
   dashboard; reading list; the daily planning loop. Calendar moved here from Phase 2 on
-  2026-11-27 (spec #39).
+  2026-11-27 (spec #39). Notes joined it on 2026-12-18, after the Calendar slices.
 - **Phase 2 (deferred):** Notion calendar integration and email inbox aggregation.
 - **Phase 3 (deferred):** feeds/digest, read-only finance widgets, multi-device sync, and
   local models if the desktop path warrants them.
@@ -498,6 +563,17 @@ out-of-scope sections, and change only with the PRD):
   `docs/adr/0006-events-live-in-one-calendar-and-google-events-stay-google.md`, superseding
   ADR-0003's linked Pushed items; `implemented`, issue #45).
 
+- **D14** A Note's body is Markdown text and the local database is its only home; `.md`
+  files are an export, never a second copy kept in step (ADR
+  `docs/adr/0004-notes-are-markdown-in-the-local-database.md`; bodies `implemented`, issue
+  #57; export `selected`).
+
+- **D15** Background AI uses are switched on one by one, each named, off until then and
+  sending the least it needs (ADR
+  `docs/adr/0005-background-ai-uses-are-switched-on-one-by-one.md`; `implemented` for
+  Suggested titles, issue #64). Amends
+  principle 2.
+
 **Recording further decisions:** significant decisions beyond this list get a dated entry
 in the change log below; decisions with long-term consequences also get a short ADR in
 `docs/adr/`.
@@ -510,6 +586,9 @@ in the change log below; decisions with long-term consequences also get a short 
   later runs local models depends on offline-AI priority, latency, and cost.
 - **Class L confirmation UX:** how much friction keeps the calm UI calm without making
   local mutations unsafe.
+- **AI in Notes:** questions and diagrams beside the text, suggested Notebooks and related
+  Notes. Related Notes would send text from many Notes, so it needs its own switch (D15) and
+  a decision on whether the Journal is left out. To be designed once plain Notes are in use.
 - **Email integration order:** Gmail first vs Microsoft first when inbox aggregation lands.
 - **Signed-out local use:** the web app now requires sign-in for every page, which
   conflicts with the local-first principle that local features work without a network or
@@ -554,6 +633,47 @@ link); update section 13 for lasting decisions; write a short ADR in
 `docs/adr/` for decisions with long-term consequences.
 
 **Change log:**
+
+- 2026-12-30 - Notes brought up to date with `main` (Google Calendar writes, #45): the
+  four Notes migrations (`0007_notes` to `0010_suggested_titles`) clashed by number with
+  main's, so they were regenerated as one, `0012_notes`, creating the same tables. A
+  database made from the old Notes branch must be rebuilt. Updates section 6.
+- 2026-12-30 - Vim motions in a Note's body (issue #70, spec #55): nexo's own Tiptap
+  extension, on unless `notes.vimMotions` is false; no toggle on the page yet (#67). Updates
+  sections 6 and 7.
+- 2026-12-30 - Suggested titles (issue #64, spec #55): the first background AI use, behind
+  its own switch under the Notes list, checked on the server. `notes.suggested_title` and
+  `notes.title_asked` (migration `0010_suggested_titles`). Updates sections 6, 7, 8, 12 and 13.
+- 2026-12-28 - The Journal (issue #63, spec #55): Entries are Notes with a unique
+  `journal_day` (migration `0009_journal`), not a Notebook row. Updates sections 6, 7 and 12.
+- 2026-12-28 - Exporting Notes (issue #62, spec #55): "Export all as .md" downloads one zip,
+  a file per Note in a folder per Notebook, through `/api/notes/export`. Adds `fflate`.
+  Updates sections 6, 7 and 12.
+- 2026-12-28 - Quick capture (issue #61, spec #55): a line in the Notes Panel that makes an
+  untitled Note from what is typed. Updates sections 7 and 12.
+- 2026-12-20 - Searching Notes (issue #60, spec #55): a field above the list, over one
+  Notebook or all, with the match marked. Updates sections 6, 7 and 12.
+- 2026-12-20 - Notebooks (issue #58, spec #55): `notebooks` table and `notes.notebook_id`, a
+  row of names above the list, moving a Note by dragging or from the Note, and renaming and
+  deleting with undo. A Note started from an Unresolved Link now joins the Notebook of the
+  Note it was followed from. Updates sections 6, 7 and 12.
+- 2026-12-18 - Links between Notes (issue #59, spec #55): `[[Title]]` in the body, a picker,
+  Unresolved Links, renames that rewrite Links with undo, and Backlinks. Built before
+  Notebooks (#58), so a Note started from an Unresolved Link joins no Notebook yet. Titles
+  now save when finished rather than as typed, so that half a title never renames. Updates
+  sections 6, 7 and 12.
+- 2026-12-18 - Notes: write, edit and delete (issue #57, spec #55): `notes` table, Notes
+  module, Focus, Panel and autosave. Tiptap is the editor, but nexo writes the Markdown
+  itself, because Tiptap's own Markdown support did not return the subset unchanged. Until
+  Panels can tuck, the Notes list keeps clear of them instead. Updates sections 6, 7, 12
+  and 13.
+- 2026-12-18 - Notes designed, not built: a new feature in Phase 1 after the Calendar
+  slices, with Notebooks, a Journal, Links, search, quick capture, export and Suggested
+  titles. Bodies are Markdown in the local database (D14, ADR-0004); principle 2 now allows
+  background AI uses switched on one by one (D15, ADR-0005). While Notes is the Focus with
+  its list showing, the other Panels tuck to the edges as for the Calendar (ADR-0001);
+  hiding the list lets them float again. Reference mockup: `docs/design/notes.html`.
+  Updates sections 3, 4, 6, 8, 12, 13 and 14.
 
 - 2026-12-18 - Google Calendar writes reworked (issue #45, ADR-0006 supersedes ADR-0003):
   Pushed items are gone. An Event lives in one Calendar; one made in a Google calendar is a

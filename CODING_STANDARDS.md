@@ -28,7 +28,7 @@ sign-in, a browser) is named as unverified rather than closed.
 Every surface of nexo looks the same way, the way Today does (issue #36). The
 reference mockups are `docs/design/ink-dark.html` and `docs/design/ink-light.html`
 for a page, and `docs/design/floating-panels.html` for the Focus/Panel shell and
-each feature's Focus view and Panel (ADR-0001).
+each feature's Focus view and Panel (ADR-0001), and `docs/design/notes.html` for Notes.
 New UI follows these rules, and review treats a departure from them as a defect.
 
 - **Warm paper, not UI grey. One layout, two palettes.** Dark is Ink (warm near-black

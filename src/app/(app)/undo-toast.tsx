@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * The "… deleted · Undo" toast at the bottom of a Focus, shared by Today and
- * the Calendar. The status region stays mounted so screen readers announce it.
+ * The "… deleted · Undo" toast at the bottom of a Focus, shared by Today,
+ * the Calendar and Notes. The status region stays mounted so screen readers announce it.
  */
 export function UndoToast({
   label,

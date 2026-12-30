@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<!-- Reference mockup for Notes (ADR-0004, ADR-0005), built on floating-panels.html. Published at https://claude.ai/artifact/DY3m1Qfio6QtDqCkhd65Du. Open this file in a browser to try it; example data only, and the Suggested titles come from simple rules. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nexo Notes</title>
+<meta name="claude:search" content="An interactive mockup of the Notes feature in nexo, a calm personal workspace. Write Notes in a rendered Markdown editor, link them with double brackets, see backlinks, group them in notebooks, keep a daily journal, search, rename, and accept suggested titles with Tab. Notes fill the middle of the window with other features as floating glass panels. Similar to Obsidian or Notion. Example data only.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Newsreader:ital,opsz,wght@1,6..72,400&display=swap">
+<style>
+/* Layout: one Focus column centred on a warm desk; glass Panels float on top, tilted, and can be
+   dragged anywhere, torn apart (Email accounts) or pushed off an edge to tuck them away. */
+:root {
+  --ground: #1b1a18; --ink: #ebe7df; --muted: #a8a196; --faint: #7a7366; --link: #d9a066;
+  --sheet: rgba(235, 231, 223, 0.05); --slip: #2a2825; --well: rgba(235, 231, 223, 0.07);
+  --shadow: rgba(0, 0, 0, 0.42); --drop: rgba(235, 231, 223, 0.35);
+  --clay: #d69072; --moss: #98b585; --sea: #7eaec2; --plum: #bb93bf; --ochre: #d9b766;
+  --sans: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+  --serif: "Newsreader", Georgia, "Times New Roman", serif;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
+  --ground: #f4f0e8; --ink: #24211c; --muted: #6b655a; --faint: #a39b8b; --link: #7a4b1e;
+  --sheet: rgba(255, 253, 248, 0.6); --slip: #fbf8f2; --well: rgba(36, 33, 28, 0.06);
+  --shadow: rgba(70, 52, 24, 0.16); --drop: rgba(36, 33, 28, 0.3);
+  --clay: #a8522f; --moss: #4f7339; --sea: #2f6f88; --plum: #7c4a82; --ochre: #8a6512; color-scheme: light;
+} }
+:root[data-theme="light"] {
+  --ground: #f4f0e8; --ink: #24211c; --muted: #6b655a; --faint: #a39b8b; --link: #7a4b1e;
+  --sheet: rgba(255, 253, 248, 0.6); --slip: #fbf8f2; --well: rgba(36, 33, 28, 0.06);
+  --shadow: rgba(70, 52, 24, 0.16); --drop: rgba(36, 33, 28, 0.3);
+  --clay: #a8522f; --moss: #4f7339; --sea: #2f6f88; --plum: #7c4a82; --ochre: #8a6512; color-scheme: light;
+}
+html, body { height: 100%; }
+body { background: var(--ground); color: var(--ink); font-family: var(--sans); font-size: 15px; overflow: hidden; }
+.serif { font-family: var(--serif); font-style: italic; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+input { font: inherit; color: inherit; }
+:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 3px; border-radius: 6px; }
+
+#stage { position: relative; height: 100%; overflow: hidden; }
+#focus {
+  position: relative; z-index: 0; height: 100%; overflow-y: auto; box-sizing: border-box; padding-block: 72px 120px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.column { max-width: 600px; margin: 0 auto; }
+.enter { animation: enter 260ms ease-out; }
+@keyframes enter { from { opacity: .4; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.eyebrow { font-size: 19px; color: var(--muted); margin: 0; }
+h1 { margin: 2px 0 0; font-size: 40px; font-weight: 500; letter-spacing: -0.02em; text-wrap: balance; }
+h3 { margin: 36px 0 10px; font-weight: 400; font-size: 16px; color: var(--muted); }
+.tasks { list-style: none; margin: 36px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.task { display: flex; gap: 14px; align-items: flex-start; padding: 4px 0; }
+.box { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; margin-top: 6px; }
+.box.done { background: var(--muted); }
+.box.ghost { border-style: dashed; border-color: var(--faint); }
+.title { font-size: 17px; line-height: 28px; }
+.title.done { color: var(--faint); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.hint { font-size: 14px; color: var(--muted); margin-left: 8px; }
+.details { font-size: 14px; line-height: 22px; color: var(--muted); white-space: pre-wrap; }
+.details a { color: var(--link); }
+.write { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 17px; line-height: 28px; }
+.write::placeholder, .ask::placeholder { font-family: var(--serif); font-style: italic; color: var(--faint); }
+.row { padding: 8px 0; font-size: 17px; }
+.num { color: var(--muted); font-variant-numeric: tabular-nums; }
+.state { font-size: 14px; color: var(--link); }
+.meta { font-size: 14px; color: var(--muted); }
+.event { display: flex; gap: 18px; }
+.event.past { opacity: .5; }
+.time { display: inline-block; min-width: 46px; margin-right: 8px; }
+.event .time { min-width: 96px; margin: 0; }
+.mailtop { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.msg { margin: 0; line-height: 1.55; font-size: 17px; }
+.msg.assistant { font-family: var(--serif); font-style: italic; color: var(--muted); font-size: 18px; }
+.chat { display: flex; flex-direction: column; gap: 14px; }
+.ask { width: 100%; box-sizing: border-box; border: 0; outline: none; background: var(--well); border-radius: 10px; padding: 9px 12px; font-size: 16px; }
+.ask:focus-visible { outline: 1.5px solid var(--muted); }
+.tabs { display: flex; gap: 18px; margin-top: 28px; }
+.tabs button { color: var(--muted); font-family: var(--serif); font-style: italic; font-size: 16px; padding-bottom: 4px; border-bottom: 1.5px solid transparent; }
+.tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+
+/* Panels: tilted glass sheets that straighten while held */
+.panel {
+  position: absolute; box-sizing: border-box; width: 300px; padding: 18px 20px; border-radius: 18px; touch-action: none; user-select: none; cursor: pointer;
+  background: var(--sheet); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 14px 44px var(--shadow);
+  transition: transform 180ms, box-shadow 180ms, left 220ms, top 220ms, outline-color 150ms; outline: 1.5px dashed transparent; outline-offset: 4px;
+}
+.panel.dragging { cursor: grabbing; transition: none; box-shadow: 0 30px 80px var(--shadow); transform: scale(1.015) !important; }
+.panel.drop-target { outline-color: var(--drop); }
+.panel.leaving { opacity: .55; }
+.panel header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.panel h2 { margin: 0; font-size: 15px; font-weight: 400; color: var(--muted); }
+.panel .tools { display: flex; align-items: center; gap: 6px; }
+.panel .expand { color: var(--muted); font-size: 14px; padding: 0 4px; }
+.panel .expand:hover { color: var(--ink); }
+.panel .list { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.panel .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.panel .mini { display: flex; gap: 9px; align-items: center; min-width: 0; }
+.panel .mini .box { width: 11px; height: 11px; margin: 0; border-width: 1.25px; }
+.panel .mini button.box:hover { border-color: var(--ink); }
+.panel .line.done { color: var(--faint); text-decoration: line-through; }
+.panel .foot { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.panel .next { margin: 0 0 8px; font-size: 14px; color: var(--link); }
+.panel .msg { font-size: 14px; }
+.panel .msg.assistant { font-size: 15px; }
+.panel .ask { font-size: 14px; padding: 7px 10px; }
+
+/* Colours: a tint washes the sheet and colours the Panel's name */
+[data-tint="clay"] { --tint: var(--clay); } [data-tint="moss"] { --tint: var(--moss); } [data-tint="sea"] { --tint: var(--sea); }
+[data-tint="plum"] { --tint: var(--plum); } [data-tint="ochre"] { --tint: var(--ochre); }
+.panel[data-tint] { background-image: linear-gradient(color-mix(in srgb, var(--tint) 15%, transparent), color-mix(in srgb, var(--tint) 15%, transparent)); }
+.panel[data-tint] h2 { color: var(--tint); }
+.swatch { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--muted); opacity: 0; transition: opacity 150ms; }
+.panel:hover .swatch, .panel:focus-within .swatch, .swatch[aria-expanded="true"] { opacity: 1; }
+.panel[data-tint] .swatch { background: var(--tint); border-color: var(--tint); }
+.tints { display: flex; gap: 8px; margin: -2px 0 12px; }
+.tints button { width: 18px; height: 18px; border-radius: 50%; background: var(--tint, transparent); border: 1.5px solid var(--tint, var(--muted)); }
+.tints button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 3.5px var(--ink); }
+.tints .clear { position: relative; }
+.tints .clear::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 1.5px; background: var(--muted); transform: rotate(45deg); }
+
+/* Email accounts: tags, and chips you can drag out of the Email Panel */
+.acct { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.acct::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--tint); }
+.chips { display: flex; gap: 8px; margin: -2px 0 10px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 3px 9px 3px 7px; border-radius: 999px; background: var(--well); cursor: grab; touch-action: none; }
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--tint); }
+.chip:hover { color: var(--ink); }
+
+/* Tucked Panels: pushed off an edge, a slip peeks in; hover slides it out, click focuses it */
+.slip {
+  position: absolute; width: 230px; box-sizing: border-box; padding: 14px 16px; border-radius: 14px;
+  background: var(--slip); box-shadow: 0 10px 30px var(--shadow); cursor: pointer; touch-action: none; user-select: none;
+  transition: transform 220ms cubic-bezier(.2, .8, .3, 1);
+}
+.slip.left { left: 0; transform: translateX(calc(-100% + 30px)) rotate(1.2deg); padding-right: 40px; }
+.slip.right { right: 0; transform: translateX(calc(100% - 30px)) rotate(-1.2deg); padding-left: 40px; }
+.slip.left:hover, .slip.left:focus-visible { transform: translateX(calc(-100% + 150px)) rotate(0.4deg); }
+.slip.right:hover, .slip.right:focus-visible { transform: translateX(calc(100% - 150px)) rotate(-0.4deg); }
+.slip.dragging { transition: none; }
+.slip .spine {
+  position: absolute; top: 0; bottom: 0; width: 30px; display: flex; align-items: center; justify-content: center;
+  writing-mode: vertical-rl; font-family: var(--serif); font-style: italic; font-size: 13px; color: var(--muted);
+}
+.slip.left .spine { right: 0; transform: rotate(180deg); }
+.slip.right .spine { left: 0; }
+.slip[data-tint] .spine { color: var(--tint); }
+.slip[data-tint].left { box-shadow: inset -3px 0 0 var(--tint), 0 10px 30px var(--shadow); }
+.slip[data-tint].right { box-shadow: inset 3px 0 0 var(--tint), 0 10px 30px var(--shadow); }
+.slip .peek { font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.slip .peek .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slip .peek .meta { font-size: 12px; }
+
+/* Narrow screens: a plain nav bar, no Panels */
+#nav { display: none; gap: 20px; padding: 16px max(16px, env(safe-area-inset-left, 0px)) 0; overflow-x: auto; font-size: 15px; }
+#nav button { color: var(--muted); font-family: var(--serif); font-style: italic; white-space: nowrap; }
+#nav button[aria-current="page"] { color: var(--ink); font-family: var(--sans); font-style: normal; }
+
+#reset { position: fixed; left: calc(20px + env(safe-area-inset-left, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 100; color: var(--faint); font-size: 14px; }
+#reset:hover { color: var(--muted); text-decoration: underline; }
+#help { position: fixed; right: calc(20px + env(safe-area-inset-right, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 100; margin: 0; color: var(--faint); font-size: 13px; text-align: right; }
+
+#stage[data-focus="calendar"] .panel .mini[data-tdrag] { cursor: grab; }
+/* The Assistant's suggested times: pencilled in, dashed, in the Assistant's italic voice, until the owner accepts them */
+.ask-times { color: var(--link); font-size: 15px; }
+.ask-times:hover { text-decoration: underline; }
+.offer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-top: 16px; padding: 10px 14px; border-radius: 12px; background: var(--well); }
+.offer p { margin: 0; flex: 1 1 280px; color: var(--muted); font-size: 16px; }
+.offer button { font-size: 14px; color: var(--muted); }
+.offer button.yes { color: var(--ink); }
+.offer button:hover { text-decoration: underline; }
+.sg { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; padding: 3px 7px; border-radius: 8px; font-size: 12.5px; line-height: 1.3; overflow: hidden; z-index: 2;
+  border: 1.5px dashed var(--link); background: color-mix(in srgb, var(--link) 9%, var(--ground)); animation: pencil 420ms ease-out both; }
+.sg .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 34px; }
+.sg .meta { font-size: 11.5px; color: var(--link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sg .acts { position: absolute; top: 2px; right: 4px; display: flex; gap: 2px; }
+.sg .acts button { width: 16px; color: var(--muted); font-size: 13px; line-height: 16px; }
+.sg .acts button:hover { color: var(--ink); }
+@keyframes pencil { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sg { animation: none; } }
+/* Calendar Focus: an hour grid per day, a strip on top for untimed Tasks and all-day Events */
+.column.wide { max-width: min(1200px, calc(100vw - 140px)); }
+.cal-bar { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
+.cal-ctrl { display: flex; align-items: center; gap: 18px; }
+.cal-ctrl .tabs { margin: 0; }
+.stepper { display: flex; align-items: center; gap: 2px; }
+.stepper button { color: var(--muted); padding: 2px 8px; font-size: 15px; }
+.stepper button:hover { color: var(--ink); }
+.stepper .serif { font-size: 15px; }
+.cals { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.cal-chip { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 4px 10px 4px 8px; border-radius: 999px; background: var(--well); }
+.cal-chip::before { content: ""; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; background: var(--tint); border: 1.5px solid var(--tint); }
+.cal-chip .src { color: var(--faint); font-size: 12px; }
+.cal-chip[aria-pressed="false"] { color: var(--faint); }
+.cal-chip[aria-pressed="false"]::before { background: transparent; }
+.grid-wrap { margin-top: 18px; overflow-x: auto; padding-bottom: 8px; }
+.cal { display: grid; grid-template-columns: 44px repeat(var(--n), minmax(0, 1fr)); }
+.cal.week { min-width: 600px; }
+.dhead { display: flex; gap: 6px; align-items: baseline; padding: 0 6px 8px; font-size: 13px; color: var(--muted); text-align: left; }
+.dhead b { font-weight: 500; font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dhead.today b { color: var(--link); }
+.dhead:hover b { text-decoration: underline; text-decoration-thickness: 1.5px; }
+.gut { font-size: 12px; color: var(--faint); padding-top: 9px; }
+.strip { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 30px; padding: 6px 4px; border-left: 1px solid var(--well); border-bottom: 1px solid var(--well); }
+.cal.day .strip { flex-direction: row; flex-wrap: wrap; }
+.strip.over { background: var(--well); }
+.stk { display: flex; gap: 6px; align-items: center; min-width: 0; padding: 3px 7px; border-radius: 7px; background: var(--well); font-size: 12.5px; cursor: grab; touch-action: none; user-select: none; }
+.stk .box, .tk .box { width: 10px; height: 10px; margin: 0; border-width: 1.25px; }
+.stk span, .allday { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.stk.done span { color: var(--faint); text-decoration: line-through; }
+.allday { padding: 3px 7px; border-radius: 7px; font-size: 12.5px; background: color-mix(in srgb, var(--tint) 24%, var(--ground)); }
+.hours { position: relative; }
+.hours span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.daybody { position: relative; border-left: 1px solid var(--well); background-image: linear-gradient(var(--well) 1px, transparent 1px); background-size: 100% 44px; cursor: crosshair; touch-action: none; }
+.ev, .tk { position: absolute; box-sizing: border-box; padding: 3px 7px; border-radius: 8px; font-size: 12.5px; line-height: 1.3; overflow: hidden; user-select: none; touch-action: none; }
+.ev { background: color-mix(in srgb, var(--tint) 26%, var(--ground)); cursor: default; }
+.ev.own { cursor: grab; }
+.ev .meta, .tk .meta { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev .t, .tk .t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk { display: flex; gap: 6px; align-items: flex-start; background: var(--ground); border: 1.5px solid color-mix(in srgb, var(--ink) 34%, transparent); cursor: grab; }
+.tk .box { margin-top: 2px; }
+.tk > div { min-width: 0; }
+.tk.done .t { color: var(--faint); text-decoration: line-through; }
+.past { opacity: .55; }
+.held { z-index: 5; box-shadow: 0 10px 26px var(--shadow); opacity: 1; }
+.grip { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+.grip::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 16px; margin-left: -8px; height: 2px; border-radius: 2px; background: currentColor; opacity: 0; }
+.ev:hover .grip::after, .tk:hover .grip::after { opacity: .35; }
+.del { position: absolute; top: 1px; right: 5px; color: var(--muted); font-size: 14px; opacity: 0; }
+.ev.own:hover .del { opacity: 1; }
+.ev-title { width: 100%; padding: 0; border: 0; outline: none; background: none; font-size: 12.5px; }
+.ev-title::placeholder { font-family: var(--serif); font-style: italic; color: var(--muted); }
+.now { position: absolute; left: -1px; right: 0; z-index: 3; border-top: 1.5px solid var(--link); pointer-events: none; }
+.now::before { content: ""; position: absolute; left: -4px; top: -4.5px; width: 7px; height: 7px; border-radius: 50%; background: var(--link); }
+.when { width: 150px; flex: none; border: 0; outline: none; background: var(--well); border-radius: 8px; padding: 3px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.when::placeholder { font-family: var(--serif); font-style: italic; color: var(--faint); }
+.panel .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--tint); margin-right: 7px; }
+.panel .ring { display: inline-block; width: 7px; height: 7px; box-sizing: border-box; border-radius: 50%; border: 1.25px solid var(--muted); margin-right: 7px; }
+
+@media (max-width: 760px) {
+  #nav { display: flex; }
+  .panel, .slip, #reset, #help { display: none; }
+  #focus { padding-top: 40px; }
+  h1 { font-size: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .enter { animation: none; } .panel, .slip { transition: none; } }
+body { margin: 0; }
+/* ---------- Notes Focus: the list of Notes beside one open Note */
+.column.notes { max-width: min(940px, calc(100vw - 120px)); }
+.n-wrap { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: clamp(44px, 6.5vw, 92px); align-items: start; }
+.n-wrap.solo { grid-template-columns: minmax(0, 1fr); }
+.n-wrap.solo .n-side { display: none; }
+.n-side { position: sticky; top: 0; }
+.n-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
+.n-top .eyebrow { font-size: 19px; }
+.quiet { color: var(--muted); font-size: 14px; }
+.quiet:hover { color: var(--ink); text-decoration: underline; }
+#n-search { margin-bottom: 12px; font-size: 14px; padding: 7px 11px; }
+#n-list { display: flex; flex-direction: column; gap: 2px; margin: 0 -10px; }
+.n-row { display: block; width: 100%; box-sizing: border-box; text-align: left; padding: 7px 10px; border-radius: 10px; user-select: none; }
+.n-row:hover, .n-row[aria-current="true"] { background: var(--well); }
+.n-row .t { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; line-height: 22px; }
+.n-row .t > span:first-child, .n-row .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.n-row .at { color: var(--muted); font-size: 12.5px; flex: none; }
+.n-row .s { display: block; color: var(--muted); font-size: 13px; line-height: 19px; }
+.n-row mark { background: none; color: var(--link); }
+.sugline { color: var(--muted); font-family: var(--serif); font-style: italic; font-size: 14px; }
+.n-none { color: var(--muted); padding: 6px 10px; margin: 0; }
+.n-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 22px; }
+.n-foot button { font-size: 13.5px; }
+.n-card { border-radius: 12px; background: var(--well); padding: 11px 13px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.n-card p { margin: 0 0 8px; } .n-card button { margin-right: 14px; font-size: 13px; } .n-card .yes { color: var(--ink); }
+.n-card ul { list-style: none; margin: 0 0 8px; padding: 0; color: var(--ink); } .n-card li { overflow-wrap: anywhere; }
+
+.n-note { max-width: 600px; width: 100%; margin: 0 auto; }
+.n-bar { display: flex; justify-content: space-between; gap: 16px; min-height: 22px; margin-bottom: 8px; }
+.n-bar > span { display: flex; gap: 16px; }
+#n-back { display: none; }
+.n-titlebox { position: relative; }
+#n-title { display: block; width: 100%; box-sizing: border-box; padding: 0; margin: 0; border: 0; outline: none; background: none; resize: none; overflow: hidden; field-sizing: content;
+  font: 500 36px/1.18 var(--sans); letter-spacing: -0.02em; color: var(--ink); }
+#n-title::placeholder { color: var(--faint); font-family: var(--serif); font-style: italic; font-weight: 400; }
+.n-ghost { position: absolute; inset: 0 auto auto 0; max-width: 100%; text-align: left; font: italic 400 36px/1.18 var(--serif); letter-spacing: -0.01em; color: var(--faint); pointer-events: none; animation: ghost 500ms ease-out; }
+@keyframes ghost { from { opacity: 0; } to { opacity: 1; } }
+.n-sub { margin: 8px 0 0; font-size: 14px; line-height: 20px; min-height: 20px; color: var(--muted); }
+.n-sub button { color: var(--link); } .n-sub button:hover { text-decoration: underline; }
+.n-sub kbd { font: 12px var(--sans); color: var(--ink); background: var(--well); border-radius: 5px; padding: 1px 6px; }
+
+#n-body { margin-top: 22px; min-height: 180px; outline: none; font-size: 17px; line-height: 28px; counter-reset: n; }
+.b { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 28px; margin: 0 0 10px; counter-reset: n; }
+.b[data-k="h1"] { font-size: 23px; font-weight: 600; line-height: 31px; letter-spacing: -0.01em; margin-top: 26px; }
+.b[data-k="h2"] { font-size: 18px; font-weight: 600; margin-top: 20px; }
+.b[data-k="ul"], .b[data-k="ol"], .b[data-k="check"] { padding-left: 27px; margin-bottom: 4px; }
+.b[data-k="ul"]::before { content: ""; position: absolute; left: 7px; top: 12px; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
+.b[data-k="ol"] { counter-reset: none; counter-increment: n; }
+.b[data-k="ol"]::before { content: counter(n) "."; position: absolute; left: 3px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.b[data-k="check"]::before { content: ""; position: absolute; left: 1px; top: 7px; width: 14px; height: 14px; box-sizing: border-box; border-radius: 4px; border: 1.5px solid var(--muted); cursor: pointer; }
+.b[data-k="check"][data-done]::before { background: var(--muted); }
+.b[data-k="check"][data-done] { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+.b[data-k="quote"] { padding-left: 18px; color: var(--muted); }
+.b[data-k="quote"]::before { content: ""; position: absolute; left: 2px; top: 5px; bottom: 5px; width: 2px; border-radius: 2px; background: var(--faint); }
+.b[data-k="code"] { font: 14px/23px ui-monospace, Menlo, monospace; background: var(--well); padding: 3px 12px; margin: 0; min-height: 23px; }
+.b code { font: 0.86em ui-monospace, Menlo, monospace; background: var(--well); border-radius: 5px; padding: 2px 5px; }
+.b strong { font-weight: 600; } .b a { color: var(--link); }
+#n-body.blank .b:only-child::after { content: "Start writing…"; position: absolute; left: 0; top: 0; font-family: var(--serif); font-style: italic; color: var(--faint); pointer-events: none; }
+.nl { color: var(--link); background: color-mix(in srgb, var(--link) 12%, transparent); border-radius: 6px; padding: 1px 6px; cursor: pointer; text-decoration: none; }
+.nl:hover { background: color-mix(in srgb, var(--link) 22%, transparent); }
+.nl.missing { color: var(--muted); background: none; outline: 1px dashed var(--faint); outline-offset: -1px; }
+.nl.missing:hover { color: var(--ink); }
+
+.n-links { margin-top: 44px; }
+.n-links h3 { margin: 0 0 4px; }
+.n-links .n-row { margin: 0 -10px; width: calc(100% + 20px); }
+.n-links .s { white-space: normal; }
+.n-raw { margin-top: 36px; }
+.n-raw pre { margin: 10px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--well); color: var(--muted); font: 13px/21px ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+#n-menu { position: fixed; z-index: 200; width: 270px; max-height: 290px; overflow-y: auto; box-sizing: border-box; padding: 6px; border-radius: 14px; background: var(--slip); box-shadow: 0 14px 44px var(--shadow); }
+#n-menu[hidden], #toast[hidden] { display: none; }
+#n-menu button { display: flex; justify-content: space-between; gap: 10px; width: 100%; box-sizing: border-box; text-align: left; padding: 7px 10px; border-radius: 9px; font-size: 15px; }
+#n-menu button[aria-selected="true"] { background: var(--well); }
+#n-menu .meta { font-size: 13px; flex: none; }
+#toast { position: fixed; z-index: 210; left: 50%; bottom: 52px; transform: translateX(-50%); display: flex; gap: 16px; padding: 10px 16px; border-radius: 12px; background: var(--slip); box-shadow: 0 10px 34px var(--shadow); font-size: 14.5px; max-width: calc(100vw - 40px); box-sizing: border-box; }
+#toast button { color: var(--link); }
+.panel .n-mini { display: block; width: 100%; text-align: left; font-size: 14px; }
+.panel .n-mini .line { display: block; }
+.panel .sugline { font-size: 13.5px; display: block; }
+.panel .sugline:hover { color: var(--ink); }
+.panel .n-cap { margin-top: 12px; }
+@media (max-width: 760px) {
+  .column.notes { max-width: 600px; }
+  .n-wrap { display: block; }
+  .n-wrap.reading .n-side, .n-wrap:not(.reading) .n-note { display: none; }
+  .n-wrap.solo:not(.reading) .n-side { display: block; }
+  #n-back { display: inline; } #n-solo { display: none; }
+  .n-row { padding-block: 10px; } #n-search, .panel .ask { font-size: 16px; }
+  #n-title, .n-ghost { font-size: 30px; } .n-ghost { pointer-events: auto; }
+  .n-side { position: static; }
+}
+@media (prefers-reduced-motion: reduce) { .n-ghost { animation: none; } }
+.slip { min-height: 92px; } .slip .spine { white-space: nowrap; }
+.b[data-k="quote"] { margin-top: 16px; }
+/* Notebooks: a row of names the user makes, above the list */
+#n-tabs { display: flex; flex-wrap: wrap; gap: 4px 15px; margin: 2px 0 10px; }
+#n-tabs button { color: var(--muted); font-family: var(--serif); font-style: italic; font-size: 16px; line-height: 24px; border-bottom: 1.5px solid transparent; border-radius: 0; }
+#n-tabs button:hover { color: var(--ink); }
+#n-tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+#n-tabs button.over { color: var(--link); border-bottom-color: var(--link); }
+#n-book { width: 120px; border: 0; outline: none; background: var(--well); border-radius: 8px; padding: 2px 9px; font-size: 14px; }
+#n-book::placeholder { font-family: var(--serif); font-style: italic; color: var(--muted); }
+#n-tools { display: flex; gap: 16px; margin-bottom: 10px; } #n-tools:empty { display: none; }
+#n-tools button { font-size: 13.5px; } #n-tools .today { color: var(--link); font-size: 14.5px; }
+.n-sub .in { color: var(--muted); } .n-sub .in:hover { color: var(--ink); }
+#n-held { position: fixed; z-index: 220; max-width: 200px; padding: 6px 11px; border-radius: 10px; background: var(--slip); box-shadow: 0 10px 26px var(--shadow); font-size: 14px; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 760px) { #n-tabs { gap: 6px 20px; } #n-tabs button { font-size: 18px; line-height: 32px; } #n-book { font-size: 16px; width: 150px; } }
+</style></head><body>
+
+<div id="stage">
+  <nav id="nav" aria-label="Features"></nav>
+  <main id="focus"></main>
+  <div id="panels"></div>
+  <button id="reset" class="serif" type="button">Start over</button>
+  <div id="n-menu" role="listbox" aria-label="Insert" hidden></div><div id="toast" role="status" hidden></div>
+  <p id="help" class="serif">Drag a Panel off an edge to tuck it away · drag an account out of Email to give it its own Panel</p>
+</div>
+
+<script>
+// Prototype of nexo's floating-Panel layout, with example data only.
+const W = 300;
+const LABEL = { assistant: "Assistant", today: "Today", calendar: "Calendar", notes: "Notes", email: "Email",
+  "email-personal": "Personal email", "email-school": "Work & school email", github: "GitHub", reading: "Reading list" };
+const ACCOUNTS = { personal: { label: "Personal", tint: "sea" }, school: { label: "Work & school", tint: "plum" } };
+const TINTS = ["clay", "moss", "sea", "plum", "ochre"];
+const TILT = { assistant: -0.6, today: 0.7, calendar: -0.8, notes: 0.5, email: 0.5, "email-personal": -0.5, "email-school": 0.8, github: 0.6, reading: -0.7 };
+
+// The example week: Monday 23 to Sunday 29 November 2026; "now" is Thursday 26th at 10:40.
+const TODAY = "2026-11-26", NOW = 10 * 60 + 40, H0 = 7, H1 = 23, HPX = 44;
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const date = (iso) => new Date(iso + "T12:00:00Z");
+const addDays = (iso, n) => { const d = date(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const D = (i) => addDays("2026-11-23", i);
+const hm = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
+const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const CALS = {
+  nexo: { label: "nexo", tint: "clay", src: "your own" },
+  personal: { label: "Personal", tint: "sea", src: "Google" },
+  school: { label: "Work & school", tint: "plum", src: "Google" },
+  uni: { label: "Uni timetable", tint: "moss", src: "ICS link" },
+  holidays: { label: "US holidays", tint: "ochre", src: "ICS link" },
+};
+
+const state = {
+  focus: "notes",
+  overNotes: [],
+  layout: null,                                   // feature -> { x, y } while floating
+  tucked: load("nexo-notes-tucked") || { reading: { side: "left", y: 480 } },        // feature -> { side, y } while tucked away
+  detached: load("nexo-notes-detached") || [],    // Email accounts torn out into their own Panel
+  colors: load("nexo-notes-colors") || {},
+  order: [],
+  picking: null,
+  emailTab: "all",
+  overCal: ["today"],                             // Panels floating over the Calendar Focus instead of tucked
+  cal: { view: "week", offset: 0, day: TODAY, off: load("nexo-notes-cals-off") || [], editing: null, held: null, suggest: null },
+  tasks: [
+    { id: 1, title: "Plan the Previous view", done: false, day: D(1), start: hm("14:00"), end: hm("16:00") },
+    { id: 2, title: "Email the hiring manager", done: false, day: D(3), start: hm("10:00"), end: hm("10:30"), details: "Ask about the take-home deadline\nhttps://mail.google.com" },
+    { id: 3, title: "Review feedback on #37", done: false, day: D(3), start: hm("15:00"), end: hm("16:00") },
+    { id: 4, title: "Read the PGlite release notes", done: false, day: D(3) },
+    { id: 5, title: "Pay rent", done: true, day: D(3) },
+    { id: 6, title: "Book flights for Christmas", done: false, day: D(4) },
+    { id: 7, title: "Clean my room", done: false, day: D(5), start: hm("14:00"), end: hm("15:00") },
+  ],
+  messages: [{ from: "assistant", text: "Morning. You have 4 open Tasks, one carried over from Tuesday, and a call with the hiring manager at 11:00. Want a suggested order?" }],
+};
+const EVENTS = [
+  ...[0, 1, 2, 3, 4].map((i) => ({ id: `su${i}`, cal: "school", day: D(i), start: hm("09:30"), end: hm("09:45"), title: "Standup", where: "Google Meet" })),
+  { id: "l1", cal: "uni", day: D(0), start: hm("13:00"), end: hm("15:00"), title: "Lecture: Distributed systems", where: "Roger Stevens LT 7" },
+  { id: "l2", cal: "uni", day: D(2), start: hm("11:00"), end: hm("13:00"), title: "Lecture: Distributed systems", where: "Roger Stevens LT 7" },
+  { id: "l3", cal: "uni", day: D(3), start: hm("13:00"), end: hm("14:30"), title: "Lab: Consensus", where: "Bragg 2.05" },
+  { id: "cw", cal: "uni", day: D(4), allDay: true, title: "Coursework 2 due" },
+  { id: "tg", cal: "holidays", day: D(3), allDay: true, title: "Thanksgiving" },
+  { id: "hm", cal: "personal", day: D(3), start: hm("11:00"), end: hm("11:30"), title: "Call with the hiring manager", where: "Phone" },
+  { id: "mum", cal: "personal", day: D(6), start: hm("18:00"), end: hm("20:00"), title: "Dinner at Mum's", where: "Headingley" },
+  { id: "dn", cal: "nexo", day: D(1), start: hm("15:00"), end: hm("15:45"), title: "Dentist", where: "Park Lane Dental" },
+  { id: "g1", cal: "nexo", day: D(3), start: hm("17:30"), end: hm("18:30"), title: "Gym", where: "Pure Gym, Leeds" },
+  { id: "cs", cal: "nexo", day: D(4), start: hm("16:00"), end: hm("17:00"), title: "Coffee with Sam" },
+  { id: "g2", cal: "nexo", day: D(5), start: hm("10:00"), end: hm("12:00"), title: "Gym", where: "Pure Gym, Leeds" },
+];
+const EMAILS = [
+  { account: "personal", from: "Acme hiring team", subject: "Your take-home: deadline moved to Monday", time: "08:12", important: true },
+  { account: "school", from: "Dr Okafor, module leader", subject: "Coursework 2 feedback is up", time: "07:55", important: true },
+  { account: "school", from: "University registrar", subject: "Module choices close on Friday", time: "Yesterday", important: true },
+  { account: "personal", from: "Landlord", subject: "Rent reminder for December", time: "Yesterday", important: true },
+  { account: "personal", from: "GitHub", subject: "[nexo] Review requested on #38", time: "07:40" },
+  { account: "school", from: "Library", subject: "Your loan is due back on Monday", time: "Wed" },
+  { account: "personal", from: "Substack", subject: "This week in local-first", time: "Tue" },
+];
+// What Today lists: Tasks planned for today, plus open ones from earlier days (Carried-over Tasks) first.
+const carried = (t) => !t.done && t.day < TODAY;
+const todays = () => [...state.tasks.filter(carried), ...state.tasks.filter((t) => t.day === TODAY)];
+const visible = (e) => !state.cal.off.includes(e.cal);
+// What's on today with a time, events and timed Tasks together, in order.
+function agenda() {
+  return [...EVENTS.filter((e) => e.day === TODAY && !e.allDay && visible(e)).map((e) => ({ title: e.title, start: e.start, tint: CALS[e.cal].tint })),
+    ...state.tasks.filter((t) => t.day === TODAY && t.start != null && !t.done).map((t) => ({ title: t.title, start: t.start, task: true }))]
+    .sort((a, b) => a.start - b.start);
+}
+
+const PULLS = [
+  { n: 38, title: "feat(today): Details under a Task", state: "Review requested" },
+  { n: 37, title: "feat(today): Today page where you write Tasks", state: "Changes requested" },
+];
+const ISSUES = [{ n: 34, title: "Checklist items" }, { n: 36, title: "Today: visual design (Ink direction)" }, { n: 30, title: "Complete and reopen Tasks" }];
+const ARTICLES = [
+  { title: "Local-first software: you own your data", source: "inkandswitch.com", min: 24 },
+  { title: "Calm technology principles", source: "calmtech.com", min: 6 },
+  { title: "React Server Functions, explained", source: "react.dev", min: 11 },
+  { title: "Designing with less chrome", source: "rauno.me", min: 8 },
+];
+
+function load(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
+function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} }
+function forget(key) { try { localStorage.removeItem(key); } catch {} }
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const linkify = (s) => esc(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+const $ = (id) => document.getElementById(id);
+
+// Accounts still inside the combined Email Panel; the last one can't be torn out.
+const combined = () => Object.keys(ACCOUNTS).filter((a) => !state.detached.includes(a));
+const accountOf = (f) => (f === "email-personal" ? "personal" : f === "email-school" ? "school" : null);
+const features = () => ["assistant", "today", "calendar", "notes", "email", ...state.detached.map((a) => `email-${a}`), "github", "reading"];
+
+function defaultLayout() {
+  const right = window.innerWidth - W - 32;
+  return {
+    calendar: { x: 36, y: 72 }, notes: { x: 56, y: 306 }, github: { x: 34, y: 590 }, reading: { x: 70, y: 480 },
+    assistant: { x: right - 10, y: 80 }, email: { x: right + 8, y: 330 }, today: { x: right - 16, y: Math.max(560, window.innerHeight - 300) },
+    "email-personal": { x: right - 180, y: 300 }, "email-school": { x: right - 160, y: 520 },
+  };
+}
+function loadLayout() { state.layout = { ...defaultLayout(), ...(load("nexo-notes-layout-v4") || {}) }; }
+function persist() {
+  save("nexo-notes-layout-v4", state.layout); save("nexo-notes-tucked", state.tucked);
+  save("nexo-notes-detached", state.detached); save("nexo-notes-colors", state.colors);
+}
+
+// ---------- Focus views
+const heading = (eyebrow, title) => `<p class="eyebrow serif">${eyebrow}</p><h1>${title}</h1>`;
+const acctTag = (a) => `<span class="acct" data-tint="${ACCOUNTS[a].tint}">${ACCOUNTS[a].label}</span>`;
+function chatHTML(messages, id) {
+  return `<div class="chat">${messages.map((m) => `<p class="msg ${m.from}">${esc(m.text)}</p>`).join("")}
+    <input id="${id}" class="ask" placeholder="Ask the Assistant…" aria-label="Message the Assistant"></div>`;
+}
+function focusHTML(f) {
+  if (f === "assistant") return `${heading("Thursday 26 November", "Good morning")}<div style="margin-top:36px">${chatHTML(state.messages, "chat-focus")}</div>`;
+  if (f === "today") {
+    const hint = (t) => carried(t) ? `from ${DAYS[date(t.day).getUTCDay()]}` : t.start != null ? `${clock(t.start)}–${clock(t.end)}` : "";
+    return `${heading("Thursday", "26 November")}<ul class="tasks">${todays().map((t) => `
+      <li class="task"><button class="box ${t.done ? "done" : ""}" data-toggle="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}"></button>
+        <div><div class="title ${t.done ? "done" : ""}">${esc(t.title)}${hint(t) ? `<span class="hint serif num">${hint(t)}</span>` : ""}</div>
+        ${t.details ? `<div class="details">${linkify(t.details)}</div>` : ""}</div></li>`).join("")}
+      <li class="task" style="align-items:center"><span class="box ghost" style="margin-top:0"></span><input id="new-task" class="write" placeholder="Write a Task…" aria-label="New Task">
+        <input id="new-when" class="when" placeholder="add a time, 14:00–15:00" aria-label="Planned time for the new Task"></li></ul>`;
+  }
+  if (f === "calendar") return calendarHTML();
+  if (f === "notes") return notesHTML();
+  if (f.startsWith("email")) {
+    const only = accountOf(f);
+    const pool = only ? [only] : combined();
+    const account = only || (state.emailTab !== "all" && pool.includes(state.emailTab) ? state.emailTab : null);
+    const shown = EMAILS.filter((m) => (account ? m.account === account : pool.includes(m.account)));
+    const mail = (m) => `<div class="row"><div class="mailtop"><span>${esc(m.from)}</span><span class="meta">${account ? "" : acctTag(m.account) + " · "}${m.time}</span></div><div class="meta">${esc(m.subject)}</div></div>`;
+    const important = shown.filter((m) => m.important);
+    const tabs = pool.length < 2 ? "" : `<div class="tabs" role="group" aria-label="Email accounts">${["all", ...pool].map((t) =>
+      `<button type="button" data-tab="${t}" aria-pressed="${(account || "all") === t}">${t === "all" ? "All" : ACCOUNTS[t].label}</button>`).join("")}</div>`;
+    return `${heading(LABEL[f], `${important.length} that need you`)}${tabs}
+      <h3 class="serif">Important</h3>${important.map(mail).join("")}<h3 class="serif">Everything else</h3>${shown.filter((m) => !m.important).map(mail).join("")}`;
+  }
+  if (f === "github") {
+    return `${heading("GitHub", "2 reviews, 3 issues")}<h3 class="serif">Waiting on you</h3>
+      ${PULLS.map((p) => `<div class="row"><span class="num">#${p.n}</span> ${esc(p.title)}<div class="state serif">${p.state}</div></div>`).join("")}
+      <h3 class="serif">Open issues</h3>${ISSUES.map((i) => `<div class="row"><span class="num">#${i.n}</span> ${esc(i.title)}</div>`).join("")}`;
+  }
+  return `${heading("Reading list", "4 saved articles")}<h3 class="serif">Unread</h3>
+    ${ARTICLES.map((a) => `<div class="row">${esc(a.title)}<div class="meta serif">${a.source} · ${a.min} min</div></div>`).join("")}`;
+}
+
+// ---------- The Assistant's suggested times (example logic: first free gap that fits, 15 minutes after whatever came before)
+const guessLength = (t) => /^(read|email|pay|book|call)\b/i.test(t.title) ? 30 : 60;
+function suggestTimes() {
+  const out = [], LATEST = 20 * 60, days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(weekStart(), i)).filter((d) => d >= TODAY);
+  for (const d of days) {
+    const want = d === TODAY ? todays().filter((t) => !t.done && (t.start == null || carried(t))) : state.tasks.filter((t) => t.day === d && !t.done && t.start == null);
+    if (!want.length) continue;
+    const busy = [...EVENTS.filter((e) => e.day === d && !e.allDay).map((e) => ({ start: e.start, end: e.end, title: e.title })),
+      ...state.tasks.filter((t) => t.day === d && t.start != null && !t.done).map((t) => ({ start: t.start, end: t.end, title: t.title }))];
+    const earliest = d === TODAY ? Math.ceil((NOW + 20) / 15) * 15 : 9 * 60;
+    for (const t of want) {
+      const len = guessLength(t); busy.sort((a, b) => a.start - b.start);
+      let at = earliest, prev = null, found = null;
+      for (const b of [...busy, { start: LATEST, end: LATEST }]) {
+        if (b.end <= at) { prev = b; continue; }
+        if (b.start - at >= len) { found = { start: at, before: b.title, after: prev?.title }; break; }
+        at = Math.max(at, b.end + 15); prev = b;
+      }
+      if (!found || found.start + len > LATEST) continue;
+      const why = found.before ? `before ${found.before}` : found.after ? `after ${found.after}` : "a free stretch";
+      out.push({ id: t.id, day: d, start: found.start, end: found.start + len, why });
+      busy.push({ start: found.start, end: found.start + len, title: t.title });
+    }
+  }
+  return out;
+}
+function acceptSuggestion(s) {
+  Object.assign(state.tasks.find((t) => t.id === s.id), { day: s.day, start: s.start, end: s.end });
+  state.cal.suggest = state.cal.suggest.filter((x) => x !== s);
+  if (!state.cal.suggest.length) state.cal.suggest = null;
+}
+
+// ---------- Calendar Focus
+const weekStart = () => addDays("2026-11-23", state.cal.offset * 7);
+const shownDays = () => state.cal.view === "week" ? [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(weekStart(), i)) : [state.cal.day];
+const y = (m) => (m - H0 * 60) / 60 * HPX;
+const isPast = (day, end) => day < TODAY || (day === TODAY && end <= NOW);
+
+function rangeTitle(days) {
+  const a = date(days[0]), b = date(days.at(-1));
+  if (days.length === 1) return `${DAYS[a.getUTCDay()]} ${a.getUTCDate()} ${MONTHS[a.getUTCMonth()]}`;
+  return a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()} – ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`
+    : `${a.getUTCDate()} ${MONTHS[a.getUTCMonth()]} – ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`;
+}
+
+// Things that overlap in time share the column side by side.
+function lanes(items) {
+  items.sort((a, b) => a.start - b.start || b.end - a.end);
+  const out = []; let group = [], groupEnd = -1;
+  const flush = () => {
+    const ends = [];
+    for (const it of group) { let l = ends.findIndex((e) => e <= it.start); if (l < 0) { l = ends.length; ends.push(0); } ends[l] = it.end; it.lane = l; }
+    for (const it of group) it.lanes = ends.length;
+    out.push(...group); group = []; groupEnd = -1;
+  };
+  for (const it of items) { if (group.length && it.start >= groupEnd) flush(); group.push(it); groupEnd = Math.max(groupEnd, it.end); }
+  if (group.length) flush();
+  return out;
+}
+
+function blockHTML(it) {
+  const top = y(it.start), h = Math.max(y(it.end) - top, 18) - 2;
+  const pos = `top:${top}px;height:${h}px;left:calc(${it.lane} * 100% / ${it.lanes} + 2px);width:calc(100% / ${it.lanes} - 4px)`;
+  const time = `${clock(it.start)}–${clock(it.end)}`;
+  const held = state.cal.held === it.key ? "held" : "";
+  if (it.kind === "task") {
+    const t = it.ref;
+    return `<div class="tk ${t.done ? "done" : ""} ${isPast(t.day, t.end) ? "past" : ""} ${held}" data-tk="${t.id}" style="${pos}" title="Task · drag to move, drag the bottom edge to change its length">
+      <button type="button" class="box ${t.done ? "done" : ""}" data-toggle="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}"></button>
+      <div><span class="t">${esc(t.title)}</span>${h > 34 ? `<div class="meta serif">${carried(t) ? "carried over to today" : time}</div>` : ""}</div><span class="grip" data-resize></span></div>`;
+  }
+  const e = it.ref, own = e.cal === "nexo", c = CALS[e.cal];
+  const body = state.cal.editing === e.id
+    ? `<input id="ev-edit" class="ev-title" placeholder="Name this Event" aria-label="Event name" value="${esc(e.title)}">`
+    : `<span class="t">${esc(e.title)}</span>${h > 34 ? `<div class="meta serif">${time}${e.where ? ` · ${esc(e.where)}` : ""}</div>` : ""}`;
+  return `<div class="ev ${own ? "own" : ""} ${isPast(e.day, e.end) ? "past" : ""} ${held}" data-tint="${c.tint}" data-ev="${e.id}" style="${pos}"
+      title="${own ? "Your Event · drag to move, double-click to rename" : `${c.label} · from ${c.src}, read-only`}">${body}
+      ${own ? '<button type="button" class="del" data-del aria-label="Delete Event">×</button><span class="grip" data-resize></span>' : ""}</div>`;
+}
+
+function calendarHTML() {
+  const c = state.cal, days = shownDays();
+  const head = (d) => { const x = date(d); return `<button type="button" class="dhead ${d === TODAY ? "today" : ""}" data-dayview="${d}" title="Open this day">${DAYS[x.getUTCDay()].slice(0, 3)} <b>${x.getUTCDate()}</b></button>`; };
+  const strip = (d) => `<div class="strip" data-day="${d}">
+    ${EVENTS.filter((e) => e.day === d && e.allDay && visible(e)).map((e) => `<div class="allday" data-tint="${CALS[e.cal].tint}" title="${CALS[e.cal].label} · from ${CALS[e.cal].src}">${esc(e.title)}</div>`).join("")}
+    ${state.tasks.filter((t) => t.day === d && t.start == null).map((t) => `<div class="stk ${t.done ? "done" : ""}" data-stk="${t.id}" title="Drag into the hours to give it a time">
+      <button type="button" class="box ${t.done ? "done" : ""}" data-toggle="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}"></button><span>${esc(t.title)}</span></div>`).join("")}</div>`;
+  const body = (d) => {
+    const items = [
+      ...EVENTS.filter((e) => e.day === d && !e.allDay && visible(e)).map((e) => ({ kind: "event", key: e.id, ref: e, start: e.start, end: e.end })),
+      ...state.tasks.filter((t) => t.day === d && t.start != null).map((t) => ({ kind: "task", key: `t${t.id}`, ref: t, start: t.start, end: t.end })),
+    ];
+    const sugg = (state.cal.suggest || []).filter((s) => s.day === d).map((s) => {
+      const t = state.tasks.find((x) => x.id === s.id), top = y(s.start), h = y(s.end) - top - 2;
+      return `<div class="sg" style="top:${top}px;height:${h}px;left:2px;right:2px" title="Suggested by the Assistant">
+        <span class="t">${esc(t.title)}</span>${h > 34 ? `<span class="meta serif">${clock(s.start)}–${clock(s.end)} · ${esc(s.why)}</span>` : ""}
+        <span class="acts"><button type="button" data-sg-yes="${s.id}" aria-label="Put ${esc(t.title)} at ${clock(s.start)}">✓</button><button type="button" data-sg-no="${s.id}" aria-label="Dismiss this suggestion">×</button></span></div>`;
+    }).join("");
+    return `<div class="daybody" data-day="${d}" style="height:${(H1 - H0) * HPX}px">${d === TODAY ? `<div class="now" style="top:${y(NOW)}px"></div>` : ""}${lanes(items).map(blockHTML).join("")}${sugg}</div>`;
+  };
+  const hours = Array.from({ length: H1 - H0 }, (_, i) => i ? `<span style="top:${i * HPX}px">${String(H0 + i).padStart(2, "0")}:00</span>` : "").join("");
+  return `<div class="cal-bar"><div>${heading("Calendar", rangeTitle(days))}</div>
+      <div class="cal-ctrl"><div class="tabs" role="group" aria-label="Calendar view">
+        <button type="button" data-view="week" aria-pressed="${c.view === "week"}">Week</button><button type="button" data-view="day" aria-pressed="${c.view === "day"}">Day</button></div>
+        <button type="button" class="ask-times serif" data-suggest>Suggest times</button>
+        <div class="stepper"><button type="button" data-step="-1" aria-label="Previous ${c.view}">‹</button><button type="button" class="serif" data-step="0">Today</button><button type="button" data-step="1" aria-label="Next ${c.view}">›</button></div></div></div>
+    <div class="cals" role="group" aria-label="Calendars">${Object.entries(CALS).map(([k, v]) => `<button type="button" class="cal-chip" data-cal="${k}" data-tint="${v.tint}" aria-pressed="${!c.off.includes(k)}">${v.label} <span class="src serif">${v.src}</span></button>`).join("")}</div>
+    ${c.suggest ? `<div class="offer"><p class="serif">I found time for ${c.suggest.length === 1 ? "1 Task" : `${c.suggest.length} Tasks`} around your Events. Nothing moves until you say so.</p>
+      <button type="button" class="yes" data-sg-all>Place all</button><button type="button" data-sg-none>Dismiss</button></div>` : ""}
+    <div class="grid-wrap"><div class="cal ${c.view}" style="--n:${days.length}">
+      <div></div>${days.map(head).join("")}
+      <div class="gut serif">no time</div>${days.map(strip).join("")}
+      <div class="hours" style="height:${(H1 - H0) * HPX}px">${hours}</div>${days.map(body).join("")}
+    </div></div>`;
+}
+
+// ---------- Panel summaries
+function summaryHTML(f) {
+  if (f === "today") {
+    const list = todays(), open = list.filter((t) => !t.done);
+    return `<div class="list">${[...open, ...list.filter((t) => t.done)].slice(0, 6).map((t) => `<div class="mini" data-tdrag="${t.id}">
+      <button type="button" class="box ${t.done ? "done" : ""}" data-toggle="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}"></button>
+      <span class="line ${t.done ? "done" : ""}">${t.start != null && !carried(t) ? `<span class="num time">${clock(t.start)}</span>` : ""}${esc(t.title)}</span></div>`).join("")}</div>
+      <p class="foot serif">${open.length} open · ${list.length - open.length} done</p>`;
+  }
+  if (f === "calendar") {
+    const all = agenda(), later = all.filter((x) => x.start >= NOW), next = later[0];
+    const events = all.filter((x) => !x.task).length;
+    return `${next ? `<p class="next serif">Next: ${esc(next.title)} at ${clock(next.start)}</p>` : `<p class="next serif">Nothing else today</p>`}
+      <div class="list">${later.map((x) => `<div class="line"><span class="num time">${clock(x.start)}</span>${x.task ? '<span class="ring"></span>' : `<span class="dot" data-tint="${x.tint}"></span>`}${esc(x.title)}</div>`).join("")}</div>
+      <p class="foot serif">${events} events · ${all.length - events} timed Tasks today</p>`;
+  }
+  if (f.startsWith("email")) {
+    const only = accountOf(f);
+    const pool = only ? [only] : combined();
+    const chips = !only && pool.length > 1 ? `<div class="chips">${pool.map((a) =>
+      `<span class="chip" data-account="${a}" data-tint="${ACCOUNTS[a].tint}" title="Drag out to give ${ACCOUNTS[a].label} its own Panel">${ACCOUNTS[a].label}</span>`).join("")}</div>` : "";
+    const mine = EMAILS.filter((m) => pool.includes(m.account));
+    const important = mine.filter((m) => m.important);
+    return `${chips}<div class="list">${important.map((m) => `<div><div class="mailtop"><span class="line">${esc(m.from)}</span>${pool.length > 1 ? acctTag(m.account) : ""}</div>
+      <div class="line meta" style="font-size:12.5px">${esc(m.subject)}</div></div>`).join("")}</div>
+      <p class="foot serif">${important.length} important · ${mine.length - important.length} other unread</p>`;
+  }
+  if (f === "github") {
+    return `<div class="list">${PULLS.map((p) => `<div><div class="line"><span class="num">#${p.n}</span> ${esc(p.title)}</div><div class="state serif" style="font-size:12.5px">${p.state}</div></div>`).join("")}</div>
+      <p class="foot serif">${ISSUES.length} issues open</p>`;
+  }
+  if (f === "notes") return panelNotesHTML();
+  if (f === "reading") {
+    return `<div class="list">${ARTICLES.slice(0, 3).map((a) => `<div class="line">${esc(a.title)}</div>`).join("")}</div>
+      <p class="foot serif">${ARTICLES.length} saved · about ${ARTICLES.reduce((s, a) => s + a.min, 0)} min</p>`;
+  }
+  return chatHTML(state.messages.slice(-2), "chat-panel");
+}
+
+// The few lines a tucked slip shows when it peeks out.
+function peekHTML(f) {
+  if (f === "today") { const open = todays().filter((t) => !t.done); return `<div class="line">${esc(open[0]?.title ?? "All done")}</div><div class="meta serif">${open.length} open</div>`; }
+  if (f === "calendar") { const n = agenda().find((x) => x.start >= NOW); return n ? `<div class="line">${clock(n.start)} ${esc(n.title)}</div><div class="meta serif">next up</div>` : `<div class="meta serif">Nothing else today</div>`; }
+  if (f.startsWith("email")) { const pool = accountOf(f) ? [accountOf(f)] : combined(); const m = EMAILS.find((x) => x.important && pool.includes(x.account)); return `<div class="line">${esc(m.from)}</div><div class="meta serif">${EMAILS.filter((x) => x.important && pool.includes(x.account)).length} important</div>`; }
+  if (f === "github") return `<div class="line">#${PULLS[0].n} ${esc(PULLS[0].title)}</div><div class="meta serif">${PULLS.length} reviews waiting</div>`;
+  if (f === "notes") { const n = recent()[0]; return n ? `<div class="line">${esc(n.title || firstLine(n))}</div><div class="meta serif">${N.list.length} Notes</div>` : `<div class="meta serif">No Notes yet</div>`; }
+  if (f === "reading") return `<div class="line">${esc(ARTICLES[0].title)}</div><div class="meta serif">${ARTICLES.length} saved</div>`;
+  return `<div class="line">${esc(state.messages.at(-1).text)}</div>`;
+}
+
+// ---------- Rendering
+function render({ animate = false } = {}) {
+  const scroll = $("focus").scrollTop, gridScroll = document.querySelector(".grid-wrap")?.scrollLeft ?? 0;
+  $("focus").innerHTML = `<div class="column ${state.focus === "calendar" ? "wide" : state.focus === "notes" && !N.solo ? "notes" : ""} ${animate ? "enter" : ""}">${focusHTML(state.focus)}</div>`;
+  if (!animate) { $("focus").scrollTop = scroll; const g = document.querySelector(".grid-wrap"); if (g) g.scrollLeft = gridScroll; }
+  $("stage").dataset.focus = state.focus;
+  $("help").textContent = state.focus === "calendar"
+    ? "Drag across empty hours to add an Event · drag a Task from the Today Panel or the top of a day into a time · pull a Panel in from the edge to keep it over the Calendar"
+    : state.focus === "notes" ? "[[ or @ links a Note · / for headings and lists · Tab takes a Suggested title"
+    : "Drag a Panel off an edge to tuck it away · drag an account out of Email to give it its own Panel";
+  $("nav").innerHTML = features().map((f) => `<button type="button" data-nav="${f}" ${f === state.focus ? 'aria-current="page"' : ""}>${LABEL[f]}</button>`).join("");
+  $("panels").innerHTML = features().filter((f) => f !== state.focus).map((f) => {
+    const tint = state.colors[f] ?? (accountOf(f) ? ACCOUNTS[accountOf(f)].tint : null);
+    const tintAttr = tint ? `data-tint="${tint}"` : "";
+    const z = 10 + state.order.indexOf(f);
+    // The Calendar's week needs the whole width, so while it is the Focus every Panel tucks to its nearer edge,
+    // unless the user has pulled it back out to float over the Calendar.
+    const tuck = state.tucked[f] || (isWide() && !over().includes(f) && { side: state.layout[f].x + W / 2 < window.innerWidth / 2 ? "left" : "right", y: state.layout[f].y });
+    if (tuck) {
+      return `<aside class="slip ${tuck.side}" data-slip="${f}" ${tintAttr} tabindex="0" role="button" aria-label="${LABEL[f]}, tucked away. Press Enter to focus."
+          style="top:${tuck.y}px;z-index:${z}"><span class="spine">${LABEL[f]}</span><div class="peek">${peekHTML(f)}</div></aside>`;
+    }
+    const p = state.layout[f];
+    return `<section class="panel" data-panel="${f}" ${tintAttr} tabindex="0" role="group" aria-label="${LABEL[f]} Panel, press Enter to focus"
+        style="left:${p.x}px;top:${p.y}px;z-index:${z};transform:rotate(${TILT[f]}deg)">
+      <header><h2 class="serif">${LABEL[f]}</h2><span class="tools">
+        <button type="button" class="swatch" data-swatch="${f}" aria-label="Colour the ${LABEL[f]} Panel" aria-expanded="${state.picking === f}"></button>
+        ${f === "assistant" ? '<button type="button" class="expand" data-expand aria-label="Focus the Assistant">↗</button>' : ""}</span></header>
+      ${state.picking === f ? `<div class="tints" role="group" aria-label="Panel colour">
+        <button type="button" class="clear" data-tint-pick="" aria-label="No colour" aria-pressed="${!state.colors[f]}"></button>
+        ${TINTS.map((t) => `<button type="button" data-tint="${t}" data-tint-pick="${t}" aria-label="${t}" aria-pressed="${state.colors[f] === t}"></button>`).join("")}</div>` : ""}
+      ${summaryHTML(f)}</section>`;
+  }).join("");
+}
+
+function setFocus(f) {
+  if (!features().includes(f) || f === state.focus) return;
+  if (state.focus === "notes") { commitTitle(); N.clash = null; closeMenu(); sweep(); keep(); }
+  // The old Focus becomes a Panel where the new one floated (or, if it was tucked, where it last floated).
+  state.layout[state.focus] = state.layout[f];
+  delete state.tucked[f];
+  state.focus = f; state.picking = null;
+  persist(); render({ animate: true });
+}
+const raise = (f) => { state.order = [...state.order.filter((x) => x !== f), f]; };
+
+function sendMessage(text, inputId) {
+  if (!text.trim()) return;
+  state.messages.push({ from: "you", text: text.trim() }); render(); $(inputId)?.focus();
+  setTimeout(() => {
+    state.messages.push({ from: "assistant", text: "Send the hiring-manager email before your 11:00 call, then the feedback on #37 fits at 15:00, after your lab." });
+    const had = document.activeElement?.id; render(); if (had) $(had)?.focus();
+  }, 700);
+}
+
+// ---------- Dragging: Panels, tucked slips, and account chips torn out of Email
+let drag = null;
+document.addEventListener("pointerdown", (e) => {
+  const chip = e.target.closest(".chip");
+  const el = e.target.closest(".panel, .slip");
+  if (!el) return;
+  const f = el.dataset.panel || el.dataset.slip;
+  raise(f); el.style.zIndex = 10 + state.order.indexOf(f);
+  if (!chip && e.target.closest("input, button, a")) return;
+  if (state.focus === "calendar" && e.target.closest("[data-tdrag]")) return;   // a Task row: the Calendar handles it
+  e.preventDefault();
+  const r = el.getBoundingClientRect();
+  drag = { el, f, chip, sx: e.clientX, sy: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+});
+document.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
+  if (!drag.moved) {
+    drag.moved = true;
+    if (drag.chip) {
+      // Tear the account out of the Email Panel: it becomes its own Panel under the pointer.
+      const a = drag.chip.dataset.account, f = `email-${a}`;
+      state.detached.push(a); raise(f); render();
+      drag = { ...drag, f, chip: null, el: document.querySelector(`[data-panel="${f}"]`), dx: 40, dy: 20 };
+    } else if (drag.el.classList.contains("slip")) {
+      // Pulling a tucked slip out turns it back into a floating Panel, over the Calendar too.
+      if (state.tucked[drag.f]) delete state.tucked[drag.f]; else over().push(drag.f);
+      render();
+      drag = { ...drag, el: document.querySelector(`[data-panel="${drag.f}"]`), dx: W / 2, dy: 20 };
+    }
+    drag.el.classList.add("dragging");
+  }
+  const x = e.clientX - drag.dx, y = Math.max(0, Math.min(window.innerHeight - 50, e.clientY - drag.dy));
+  state.layout[drag.f] = { x, y };
+  drag.el.style.left = x + "px"; drag.el.style.top = y + "px";
+  drag.el.classList.toggle("leaving", x < -W * 0.35 || x > window.innerWidth - W * 0.65);
+  const email = document.querySelector('[data-panel="email"]');
+  if (email && accountOf(drag.f)) email.classList.toggle("drop-target", inside(e, email));
+});
+document.addEventListener("pointerup", (e) => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (!d.moved) { if (!d.chip) setFocus(d.f); return; }
+  const p = state.layout[d.f];
+  const email = document.querySelector('[data-panel="email"]');
+  if (accountOf(d.f) && email && inside(e, email)) {
+    // Dropped back onto Email: the account rejoins the combined Panel.
+    state.detached = state.detached.filter((a) => a !== accountOf(d.f));
+    if (state.focus === d.f) state.focus = "email";
+  } else if (p.x < -W * 0.35 || p.x > window.innerWidth - W * 0.65) {
+    // Pushed off an edge: tuck it away there, and float it back in from a sensible spot later.
+    state.tucked[d.f] = { side: p.x < 0 ? "left" : "right", y: p.y };
+    state.overCal = state.overCal.filter((x) => x !== d.f); state.overNotes = state.overNotes.filter((x) => x !== d.f);
+    state.layout[d.f] = { x: Math.max(24, Math.min(window.innerWidth - W - 24, p.x)), y: p.y };
+  }
+  persist(); render();
+});
+const inside = (e, el) => { const r = el.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
+
+// ---------- Calendar dragging: move and resize your own Events and timed Tasks, place untimed Tasks, draw new Events
+let cd = null, swallowClick = false;
+const snap = (m) => Math.round(m / 15) * 15;
+function hit(e) {
+  for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+    if (el.classList.contains("daybody")) { const r = el.getBoundingClientRect(); return { zone: "grid", day: el.dataset.day, min: H0 * 60 + (e.clientY - r.top) / HPX * 60 }; }
+    if (el.classList.contains("strip")) return { zone: "strip", day: el.dataset.day };
+  }
+  return null;
+}
+document.addEventListener("pointerdown", (e) => {
+  const row = state.focus === "calendar" && e.button === 0 && !e.target.closest("button") && e.target.closest("[data-tdrag]");
+  if (row) {
+    // A Task dragged out of the Today Panel: drop it in the hours to give it a time, or on a day's top strip.
+    const ref = state.tasks.find((t) => t.id === Number(row.dataset.tdrag));
+    cd = { type: "move", ref, key: `t${ref.id}`, task: true, grab: 20, sx: e.clientX, sy: e.clientY, moved: false };
+    e.preventDefault(); return;
+  }
+  if (e.button !== 0 || !e.target.closest("#focus .cal") || e.target.closest("input, .del, .dhead")) return;
+  const evEl = e.target.closest("[data-ev]"), tkEl = e.target.closest("[data-tk]"), stEl = e.target.closest("[data-stk]");
+  const h = hit(e);
+  if (evEl) {
+    const ref = EVENTS.find((x) => x.id === evEl.dataset.ev);
+    if (ref.cal !== "nexo" || state.cal.editing === ref.id) return;
+    cd = { type: e.target.closest("[data-resize]") ? "resize" : "move", ref, key: ref.id, grab: h.min - ref.start };
+  } else if (tkEl || stEl) {
+    const ref = state.tasks.find((t) => t.id === Number((tkEl || stEl).dataset.tk || stEl?.dataset.stk));
+    cd = { type: tkEl && e.target.closest("[data-resize]") ? "resize" : "move", ref, key: `t${ref.id}`, task: true, grab: tkEl ? h.min - ref.start : 20 };
+  } else if (h?.zone === "grid") {
+    cd = { type: "create", day: h.day, start: Math.min(snap(h.min - 7), H1 * 60 - 15) };
+  } else return;
+  cd.sx = e.clientX; cd.sy = e.clientY; cd.moved = false;
+  if (!e.target.closest("button")) e.preventDefault();
+});
+document.addEventListener("pointermove", (e) => {
+  if (!cd) return;
+  if (!cd.moved && Math.hypot(e.clientX - cd.sx, e.clientY - cd.sy) < 5) return;
+  cd.moved = true;
+  const h = hit(e);
+  if (cd.type === "create") {
+    if (!cd.ref) { cd.ref = { id: `n${Date.now()}`, cal: "nexo", day: cd.day, start: cd.start, end: cd.start + 15, title: "" }; EVENTS.push(cd.ref); cd.key = cd.ref.id; }
+    if (h?.zone === "grid" && h.day === cd.day) cd.ref.end = Math.min(H1 * 60, Math.max(cd.start + 15, snap(h.min)));
+  } else if (cd.type === "resize") {
+    if (h?.zone === "grid" && h.day === cd.ref.day) cd.ref.end = Math.min(H1 * 60, Math.max(cd.ref.start + 15, snap(h.min)));
+  } else if (h?.zone === "grid") {
+    const len = cd.ref.start != null ? cd.ref.end - cd.ref.start : 60;
+    cd.ref.day = h.day; cd.ref.start = Math.max(H0 * 60, Math.min(H1 * 60 - len, snap(h.min - cd.grab))); cd.ref.end = cd.ref.start + len;
+  } else if (h?.zone === "strip" && cd.task) {
+    cd.ref.day = h.day; cd.ref.start = cd.ref.end = null; cd.grab = 20;
+  }
+  state.cal.held = cd.key; render();
+  document.querySelectorAll(".strip").forEach((s) => s.classList.toggle("over", cd.task && h?.zone === "strip" && s.dataset.day === h.day));
+});
+document.addEventListener("pointerup", () => {
+  if (!cd) return;
+  const d = cd; cd = null; state.cal.held = null;
+  if (d.moved) { swallowClick = true; setTimeout(() => { swallowClick = false; }); }
+  if (d.type === "create") {
+    if (!d.ref) { d.ref = { id: `n${Date.now()}`, cal: "nexo", day: d.day, start: d.start, end: Math.min(H1 * 60, d.start + 60), title: "" }; EVENTS.push(d.ref); }
+    state.cal.editing = d.ref.id; render(); $("ev-edit")?.focus(); return;
+  }
+  if (d.moved) render();
+});
+document.addEventListener("click", (e) => { if (swallowClick) { swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+function finishEditing(save) {
+  const id = state.cal.editing; if (!id) return;
+  const ev = EVENTS.find((x) => x.id === id), input = $("ev-edit");
+  if (save && input) ev.title = input.value.trim();
+  state.cal.editing = null;
+  if (!ev.title) EVENTS.splice(EVENTS.indexOf(ev), 1);
+  render();
+}
+document.addEventListener("focusout", (e) => { if (e.target.id === "ev-edit") finishEditing(true); });
+document.addEventListener("dblclick", (e) => {
+  const el = e.target.closest("[data-ev]"); if (!el) return;
+  const ev = EVENTS.find((x) => x.id === el.dataset.ev);
+  if (ev.cal === "nexo") { state.cal.editing = ev.id; render(); $("ev-edit")?.select(); }
+});
+// "14:00–15:00", "2-3" or "9:30 - 10": small hours mean the afternoon.
+function parseWhen(s) {
+  const m = s.match(/^\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:-|–|to)\s*(\d{1,2})(?:[:.](\d{2}))?\s*$/i);
+  if (!m) return null;
+  const at = (h, mm) => { h = Number(h); if (h < H0) h += 12; return h * 60 + Number(mm || 0); };
+  const start = at(m[1], m[2]), end = at(m[3], m[4]);
+  return end > start && end <= 24 * 60 ? { start, end } : null;
+}
+
+// ---------- Notes (issue: Notes spec). Bodies are Markdown text; the editor only draws them.
+const SEED = [
+  { id: "raft", book: "uni", title: "Raft, in my own words", when: "10:32", at: 90, body: `Three jobs, kept apart on purpose: **electing a leader**, **copying the log**, and staying safe when either goes wrong. Part of [[Distributed systems]].
+
+# Electing a leader
+
+Everyone starts as a follower. If a follower hears nothing for a while, it asks for votes. The timeout is *random*, so two rarely ask at once.
+
+- A node votes once per term
+- A majority wins, so two leaders can't share a term
+- An old leader steps down when it sees a newer term
+
+# What I still don't get
+
+- [x] Why a majority is enough
+- [ ] What happens to entries the old leader never committed
+- [ ] How this differs from [[Paxos]]
+
+> Ask in Thursday's lab, then use the answer in [[Coursework 2]].` },
+  { id: "mum", title: "", when: "09:50", at: 80, body: `Mum's birthday is the 12th. She mentioned the pottery class twice, and the blue scarf from the market. Ask Dad before buying anything.` },
+  { id: "cw", book: "uni", title: "Coursework 2", when: "Yesterday", at: 70, body: `Due Friday. Build a small replicated key-value store and write up what breaks.
+
+- [x] Pick a language
+- [ ] Leader election, from [[Raft, in my own words]]
+- [ ] Kill a node during a write and record what happens
+- [ ] Two pages of write-up` },
+  { id: "ds", book: "uni", title: "Distributed systems", when: "Yesterday", at: 60, body: `Where everything for the module starts.
+
+- [[Raft, in my own words]]
+- [[Coursework 2]]
+- [[Consistent hashing]]
+
+The thread running through it: you can't tell a slow machine from a dead one.` },
+  { id: "take", book: "job", title: "Take-home ideas", when: "Tuesday", at: 50, body: `Keep it small and finish it. A reading list that works offline would show what I care about, see [[Local-first]].
+
+1. Write the data model first
+2. One screen, done properly
+3. A short README on what I left out` },
+  { id: "lf", title: "Local-first", when: "Monday", at: 40, body: `Your data lives on your machine, and the network is a bonus.
+
+> You own your data, in spite of the cloud.
+
+Same worry as [[Distributed systems]]: two copies change, and someone has to decide who wins.` },
+  { id: "meet", title: "Meeting", when: "Monday", at: 30, body: `Standup moves to 09:30 from next week. Sam is taking the calendar work.` },
+  { id: "j25", book: "journal", day: "2026-11-25", title: "Wednesday 25 November 2026", when: "Yesterday", at: 65, body: `Long lecture, but the election part finally clicked while walking home. Wrote it up in [[Raft, in my own words]] before I lost it.
+
+Skipped the gym. Going tomorrow.` },
+  { id: "j24", book: "journal", day: "2026-11-24", title: "Tuesday 24 November 2026", when: "Tuesday", at: 45, body: `Dentist was fine. Spent the evening on [[Take-home ideas]] and cut the plan in half, which felt good.` },
+];
+const BOOKS = [{ id: "uni", name: "Uni" }, { id: "job", name: "Job hunt" }];
+const N = state.n = Object.assign({ list: structuredClone(SEED), open: "raft", q: "", solo: false, reading: false, raw: false, card: null, clash: null, ai: true }, load("nexo-notes-data-1") || { books: structuredClone(BOOKS) });
+if (!N.books) {   // saved before Notebooks existed: keep what was written, add the examples
+  N.books = structuredClone(BOOKS);
+  for (const x of SEED) { const n = N.list.find((y) => y.id === x.id); if (n) n.book = x.book; else if (x.day) N.list.push(structuredClone(x)); }
+}
+Object.assign(N, { q: "", clash: null, card: null, reading: false, tab: "all", naming: null });
+const keep = () => save("nexo-notes-data-1", { list: N.list, books: N.books, open: N.open, solo: N.solo, raw: N.raw, ai: N.ai });
+const note = (id) => N.list.find((n) => n.id === id);
+const cur = () => note(N.open);
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const byTitle = (t, not) => N.list.find((n) => n.title && n !== not && same(n.title, t));
+const inTab = (n) => N.tab === "all" || n.book === N.tab;
+const bookName = (id) => id === "journal" ? "Journal" : N.books.find((b) => b.id === id)?.name;
+const dayTitle = (iso) => { const d = date(iso); return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+const recent = () => [...N.list].sort((a, b) => b.at - a.at);
+const touch = (n) => { n.at = Date.now(); n.when = "Now"; keep(); };
+const plain = (md) => md.replace(/^(#+ |> |- \[[ x]\] |- |\d+\. |```.*)/gm, "").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "");
+const firstLine = (n) => plain(n.body).split("\n").find((l) => l.trim()) || "";
+const freeTitle = (t, not) => { let out = t, i = 2; while (byTitle(out, not)) out = `${t} ${i++}`; return out; };
+const isWide = () => state.focus === "calendar" || (state.focus === "notes" && !N.solo);
+const over = () => state.focus === "notes" ? state.overNotes : state.overCal;
+
+// Markdown to blocks and back. One block per line, so what is stored stays plain.
+const BLOCK = [["check", /^- \[([ x])\] (.*)$/], ["h2", /^## (.*)$/], ["h1", /^# (.*)$/], ["ul", /^- (.*)$/], ["ol", /^\d+\. (.*)$/], ["quote", /^> (.*)$/]];
+function inline(md) {
+  return md.split(/(`[^`]+`)/).map((part) => {
+    if (/^`[^`]+`$/.test(part)) return `<code>${esc(part.slice(1, -1))}</code>`;
+    return part.split(/(\[\[[^\[\]]+\]\])/).map((p) => {
+      const l = p.match(/^\[\[([^\[\]]+)\]\]$/);
+      if (l) return linkHTML(l[1]) + "\u200b";
+      return esc(p).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/\*([^*\s][^*]*)\*/g, "<em>$1</em>");
+    }).join("");
+  }).join("");
+}
+const linkHTML = (t) => `<span class="nl ${byTitle(t) ? "" : "missing"}" contenteditable="false" data-n-link="${esc(t)}" ${byTitle(t) ? "" : 'title="Not written yet. Click to start it."'}>${esc(t)}</span>`;
+function blocksHTML(md) {
+  let code = false; const out = [];
+  for (const line of md.split("\n")) {
+    if (line.startsWith("```")) { code = !code; continue; }
+    if (code) { out.push(`<div class="b" data-k="code">${esc(line) || "<br>"}</div>`); continue; }
+    if (!line.trim()) continue;
+    let k = "p", text = line, done = "";
+    for (const [kind, re] of BLOCK) { const m = line.match(re); if (m) { k = kind; text = m.at(-1); if (kind === "check" && m[1] === "x") done = "data-done"; break; } }
+    out.push(`<div class="b" data-k="${k}" ${done}>${inline(text) || "<br>"}</div>`);
+  }
+  return out.join("") || `<div class="b" data-k="p"><br></div>`;
+}
+function inlineMd(node) {
+  let s = "";
+  for (const c of node.childNodes) {
+    if (c.nodeType === 3) s += c.data.replace(/\u200b/g, "").replace(/\u00a0/g, " ");
+    else if (c.nodeType !== 1 || c.tagName === "BR") continue;
+    else if (c.dataset.nLink) s += `[[${c.dataset.nLink}]]`;
+    else {
+      const t = inlineMd(c), wrap = { STRONG: "**", B: "**", EM: "*", I: "*", CODE: "`" }[c.tagName];
+      s += !t ? "" : c.tagName === "A" ? `[${t}](${c.getAttribute("href")})` : wrap ? wrap + t + wrap : t;
+    }
+  }
+  return s;
+}
+function readBody() {
+  const out = []; let prev = null, n = 0;
+  const LIST = ["ul", "ol", "check"];
+  for (const b of $("n-body").children) {
+    const k = b.dataset.k || "p", t = inlineMd(b).trimEnd();
+    if (k === "code" && prev !== "code") { if (prev) out.push(""); out.push("```"); }
+    if (prev === "code" && k !== "code") out.push("```");
+    if (!t && k === "p") { prev = prev && "p"; continue; }
+    if (k !== "code" && prev && !(LIST.includes(k) && prev === k)) out.push("");
+    n = k === "ol" ? (prev === "ol" ? n + 1 : 1) : 0;
+    out.push({ p: "", h1: "# ", h2: "## ", ul: "- ", ol: `${n}. `, check: b.hasAttribute("data-done") ? "- [x] " : "- [ ] ", quote: "> ", code: "" }[k] + t);
+    prev = k;
+  }
+  if (prev === "code") out.push("```");
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// ---------- Drawing
+function rowText(n) {
+  const q = N.q.trim(), text = plain(n.body).replace(/\s+/g, " ");
+  const hi = (s) => { const i = q ? s.toLowerCase().indexOf(q.toLowerCase()) : -1; return i < 0 ? esc(s) : esc(s.slice(0, i)) + `<mark>${esc(s.slice(i, i + q.length))}</mark>` + esc(s.slice(i + q.length)); };
+  const at = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  const snip = at > 24 ? "…" + text.slice(at - 18) : text;
+  if (n.title) return { t: hi(n.day ? n.title.replace(/ \d{4}$/, "") : n.title), s: hi(snip.slice(0, 110)) };
+  return { t: hi(firstLine(n)) || '<span class="serif meta">New Note</span>', s: n.sug ? `<span class="sugline">${esc(n.sug)}?</span>` : `<span class="serif">Untitled</span>` };
+}
+function found() {
+  const q = N.q.trim().toLowerCase(), pool = recent().filter(inTab);
+  if (N.tab === "journal") pool.sort((a, b) => b.day.localeCompare(a.day));
+  if (!q) return pool;
+  const inTitle = pool.filter((n) => n.title.toLowerCase().includes(q));
+  return [...inTitle, ...pool.filter((n) => !inTitle.includes(n) && plain(n.body).toLowerCase().includes(q))];
+}
+const listHTML = () => found().map((n) => { const r = rowText(n); return `<button type="button" class="n-row" data-n-open="${n.id}" aria-current="${n.id === N.open}"><span class="t"><span>${r.t}</span><span class="at num">${n.day ? "" : n.when}</span></span><span class="s">${r.s}</span></button>`; }).join("")
+  || `<p class="n-none serif">${N.q.trim() ? "Nothing matches that." : "No Notes here yet. Drag one onto the name, or write one."}</p>`;
+const tabsHTML = () => [["all", "All"], ...N.books.map((b) => [b.id, b.name]), ["journal", "Journal"]].map(([id, name]) => N.naming === id ? bookInput(name) : `<button type="button" data-n-tab="${id}" aria-pressed="${N.tab === id}">${esc(name)}</button>`).join("")
+  + (N.naming === "new" ? bookInput("") : `<button type="button" data-n-newbook aria-label="New Notebook" title="New Notebook">+</button>`);
+const bookInput = (v) => `<input id="n-book" maxlength="24" placeholder="Notebook name" aria-label="Notebook name" value="${esc(v)}">`;
+const toolsHTML = () => N.tab === "all" || N.naming ? "" : N.tab === "journal" ? `<button type="button" class="today" data-n-today>Today's Entry</button>` : `<button type="button" class="quiet" data-n-rebook>Rename</button><button type="button" class="quiet" data-n-delbook>Delete Notebook</button>`;
+function footHTML() {
+  const card = N.card === "ai" ? `<div class="n-card"><p>${N.ai ? "On. " : ""}When a Note has no title, its text (up to 2,000 characters) and the titles of your other Notes go to DeepSeek. Nothing else does.</p>
+      <button type="button" class="yes" data-n-ai="${N.ai ? "off" : "on"}">${N.ai ? "Switch off" : "Switch on"}</button><button type="button" data-n-card="">${N.ai ? "Keep on" : "Leave off"}</button></div>`
+    : N.card === "export" ? `<div class="n-card"><p>nexo would save nexo-notes.zip with:</p><ul>${exportNames().map((x) => `<li>${esc(x)}</li>`).join("")}</ul><button type="button" data-n-card="">Close</button></div>` : "";
+  return `<button type="button" class="quiet" data-n-card="ai">Suggested titles: ${N.ai ? "on" : "off"}</button><button type="button" class="quiet" data-n-card="export">Export all as .md</button>${card}`;
+}
+function exportNames() { let u = 0; return recent().map((n) => `${n.book ? bookName(n.book).replace(/[\\/:]/g, "-") + "/" : ""}${n.title ? n.title.replace(/[\\/:*?"<>|]/g, "-") : `Untitled ${++u}`}.md`); }
+function subHTML(n) {
+  if (N.clash) return `<span class="serif">Another Note is already called “${esc(N.clash.want)}”.</span> <button type="button" data-n-clash>Use “${esc(N.clash.free)}”</button>`;
+  if (!n.title && n.sug) return `<span class="serif">Suggested title.</span> <kbd>Tab</kbd> <button type="button" data-n-accept="${n.id}">use it</button> &nbsp;<kbd>Esc</kbd> <button type="button" data-n-dismiss>leave untitled</button>`;
+  return `<span class="serif">${n.when === "Now" ? "Saved just now" : `Edited ${n.when === "Yesterday" ? "yesterday" : /\d/.test(n.when) ? `at ${n.when}` : `on ${n.when}`}`}</span> ${n.day ? `<span class="serif">in Journal</span>` : `<button type="button" class="in serif" data-n-move aria-haspopup="listbox">${n.book ? `in ${esc(bookName(n.book))}` : "add to a Notebook"}</button>`}`;
+}
+const ghostHTML = (n) => !n.title && n.sug ? `<button type="button" class="n-ghost" tabindex="-1" data-n-accept="${n.id}">${esc(n.sug)}</button>` : "";
+function backHTML(n) {
+  const from = n.title ? recent().filter((x) => x !== n && linksIn(x.body).some((t) => same(t, n.title))) : [];
+  if (!from.length) return "";
+  return `<h3 class="serif">Linked from</h3>${from.map((x) => { const line = x.body.split("\n").find((l) => linksIn(l).some((t) => same(t, n.title)));
+    return `<button type="button" class="n-row" data-n-open="${x.id}"><span class="t"><span>${esc(x.title || firstLine(x))}</span></span><span class="s">${esc(plain(line))}</span></button>`; }).join("")}`;
+}
+const linksIn = (md) => [...md.matchAll(/\[\[([^\[\]]+)\]\]/g)].map((m) => m[1]);
+function notesHTML() {
+  const n = cur() || recent()[0]; if (n) N.open = n.id;
+  return `<div class="n-wrap ${N.solo ? "solo" : ""} ${N.reading ? "reading" : ""}">
+    <aside class="n-side" aria-label="Your Notes"><div class="n-top"><p class="eyebrow serif">Notes</p><button type="button" class="quiet" data-n-new>New Note</button></div>
+      <input id="n-search" class="ask" type="search" placeholder="Search your Notes…" aria-label="Search your Notes" value="${esc(N.q)}">
+      <div id="n-tabs" role="group" aria-label="Notebooks">${tabsHTML()}</div><div id="n-tools">${toolsHTML()}</div>
+      <div id="n-list">${listHTML()}</div><div class="n-foot" id="n-foot">${footHTML()}</div></aside>
+    ${n ? `<article class="n-note"><div class="n-bar"><span><button type="button" id="n-back" class="quiet" data-n-back>‹ Notes</button><button type="button" id="n-solo" class="quiet" data-n-solo>${N.solo ? "Show list" : "Hide list"}</button></span><button type="button" class="quiet" data-n-del>Delete</button></div>
+      <div class="n-titlebox"><textarea id="n-title" rows="1" aria-label="Note title" ${n.day ? "readonly" : ""} placeholder="${n.sug ? "" : "Untitled"}">${esc(n.title)}</textarea><span id="n-ghost">${ghostHTML(n)}</span></div>
+      <p class="n-sub" id="n-sub">${subHTML(n)}</p>
+      <div id="n-body" class="${n.body ? "" : "blank"}" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note body" spellcheck="false">${blocksHTML(n.body)}</div>
+      <section class="n-links" id="n-links">${backHTML(n)}</section>
+      <section class="n-raw"><button type="button" class="quiet serif" data-n-raw aria-expanded="${N.raw}">${N.raw ? "Hide" : "Show"} the Markdown nexo stores</button><div id="n-rawbox">${rawHTML(n)}</div></section></article>`
+    : `<article class="n-note"><p class="serif meta">No Notes yet.</p><button type="button" class="quiet" data-n-new>Write one</button></article>`}</div>`;
+}
+const rawHTML = (n) => N.raw ? `<pre>${esc(n.body) || " "}</pre>` : "";
+// Redraw around the editor without touching the text being typed.
+function around() {
+  const n = cur(); if (state.focus !== "notes" || !n || !$("n-body")) return;
+  if (!$("n-book")) { $("n-tabs").innerHTML = tabsHTML(); $("n-tools").innerHTML = toolsHTML(); }
+  $("n-list").innerHTML = listHTML(); $("n-foot").innerHTML = footHTML(); $("n-sub").innerHTML = subHTML(n); $("n-links").innerHTML = backHTML(n); $("n-rawbox").innerHTML = rawHTML(n);
+  const ghost = ghostHTML(n), typing = $("n-title").value;
+  if ($("n-ghost").innerHTML !== ghost) $("n-ghost").innerHTML = typing ? "" : ghost;
+  $("n-title").placeholder = n.sug ? "" : "Untitled";
+}
+const panelNotesHTML = () => `<div class="list">${recent().slice(0, 4).map((n) => `<div><button type="button" class="n-mini" data-n-open="${n.id}"><span class="line">${esc(n.title || firstLine(n))}</span></button>${!n.title && n.sug ? `<button type="button" class="sugline" data-n-accept="${n.id}">${esc(n.sug)}? Tab</button>` : ""}</div>`).join("")}</div>
+  <input id="n-cap" class="ask n-cap" placeholder="Write a quick Note…" aria-label="Write a quick Note">`;
+function refresh() {
+  if (state.focus === "notes") return around();
+  const had = document.activeElement?.id, v = $("n-cap")?.value; if (drag) return;
+  render(); if (v != null && $("n-cap")) $("n-cap").value = v; if (had) $(had)?.focus();
+}
+
+// A redraw while the mouse is held would swallow the click, so it waits for the release.
+let held = false, queued = null;
+document.addEventListener("pointerdown", () => { held = true; }, true);
+for (const x of ["pointerup", "pointercancel"]) document.addEventListener(x, () => setTimeout(() => { held = false; const q = queued; queued = null; q?.(); }), true);
+const calmly = (fn) => { if (held) queued = fn; else fn(); };
+
+// ---------- Suggested titles (example logic; the real one asks DeepSeek)
+const IDEAS = [[/mum|birthday|present/i, "Birthday ideas for Mum"], [/\bmeeting|standup|agenda/i, "Meeting"], [/interview|hiring|recruiter/i, "Interview prep"], [/recipe|cook|oven|dinner/i, "Something to cook"],
+  [/flight|train|hotel|trip|christmas/i, "Christmas trip"], [/\bgym|squat|run\b|bench/i, "Training plan"], [/\bnexo\b/i, "Ideas for nexo"], [/lecture|exam|module|revis/i, "Revision"]];
+const STOP = new Set("a an the i i'm im my me we you it its is are was be to of in on at for and or but so that this with from as if then than just maybe should could would will need have has had about into do does not".split(" "));
+function dreamTitle(n) {
+  const text = plain(n.body).slice(0, 2000), hit = IDEAS.find(([re]) => re.test(text));
+  if (hit) return freeTitle(hit[1], n);
+  const words = text.match(/[\p{L}\p{N}'’-]+/gu) || [], good = words.filter((w) => !STOP.has(w.toLowerCase())).slice(0, 4).join(" ").toLowerCase();
+  return good ? freeTitle(good[0].toUpperCase() + good.slice(1), n) : null;
+}
+const timers = {};
+function wonder(n, wait = 2000) {
+  clearTimeout(timers[n.id]);
+  if (!N.ai || n.title || n.sug || n.sugDone) return;
+  const id = n.id;
+  timers[id] = setTimeout(() => {
+    n = note(id);   // an undo may have swapped the list meanwhile
+    if (!N.ai || !n || n.title || n.sug || n.sugDone || (plain(n.body).match(/\S+/g) || []).length < 4) return;
+    if (N.open === n.id && state.focus === "notes" && $("n-title")?.value) return;
+    n.sug = dreamTitle(n); n.sugDone = true; keep(); calmly(refresh);
+  }, wait);
+}
+function accept(n) {
+  n.title = freeTitle(n.sug, n); n.sug = null; touch(n);
+  if (state.focus === "notes" && N.open === n.id) { $("n-title").value = n.title; freshLinks(); }
+  refresh();
+}
+
+// ---------- Titles: unique, and renaming rewrites the Links to them
+function rename(n, title) {
+  const old = n.title, before = JSON.stringify(N.list); let count = 0;
+  n.title = title; n.sug = null;
+  if (old && title && old !== title) for (const x of N.list) {
+    const next = x.body.replace(/\[\[([^\[\]]+)\]\]/g, (m, t) => same(t, old) ? `[[${title}]]` : m);
+    if (next !== x.body) { x.body = next; count++; }
+  }
+  touch(n);
+  if (count) toast(`Renamed. ${count === 1 ? "1 Note that links" : `${count} Notes that link`} here now say${count === 1 ? "s" : ""} “${title}”.`, () => { N.list = JSON.parse(before); });
+}
+function commitTitle() {
+  const n = cur(), el = $("n-title"); if (!n || !el || state.focus !== "notes") return;
+  const want = el.value.replace(/\s+/g, " ").replace(/[\[\]]/g, "").trim();
+  if (want === n.title) { N.clash = null; return; }
+  if (want && byTitle(want, n)) { N.clash = { want, free: freeTitle(want, n) }; return; }
+  N.clash = null; rename(n, want);
+  if (!want) { n.sugDone = false; wonder(n); }
+}
+let toastTimer;
+function toast(text, undo) {
+  clearTimeout(toastTimer); $("toast").hidden = false;
+  $("toast").innerHTML = `<span>${esc(text)}</span><button type="button">Undo</button>`;
+  $("toast").querySelector("button").onclick = () => { undo(); keep(); $("toast").hidden = true; render(); };
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 8000);
+}
+
+// ---------- Opening, starting, leaving
+const sweep = (stay) => { N.list = N.list.filter((n) => n.id === stay || (n.title && !n.day) || n.body.trim()); };   // a Note left empty is thrown away
+function openNote(id, { title = false } = {}) {
+  commitTitle(); N.clash = null; closeMenu(); sweep(id); N.open = id; N.reading = true; if (!inTab(cur())) N.tab = "all"; keep(); wonder(cur());
+  if (state.focus !== "notes") setFocus("notes"); else { render({ animate: true }); $("focus").scrollTop = 0; }
+  if (title) $("n-title")?.focus();
+}
+function startNote(title = "", body = "") { const n = { id: `n${Date.now()}`, title, body, at: Date.now(), when: "Now" }; N.list.push(n); return n; }
+function todaysEntry() {
+  let n = N.list.find((x) => x.day === TODAY);
+  if (!n) { n = startNote(dayTitle(TODAY)); n.book = "journal"; n.day = TODAY; }
+  openNote(n.id); $("n-body")?.focus();
+}
+function drawSide() { $("n-tabs").innerHTML = tabsHTML(); $("n-tools").innerHTML = toolsHTML(); $("n-list").innerHTML = listHTML(); $("n-search").placeholder = N.tab === "all" ? "Search your Notes…" : `Search ${bookName(N.tab)}…`; }
+function nameBook(id) { N.naming = id; drawSide(); $("n-book").focus(); $("n-book").select(); }
+function finishBook(yes) {
+  const id = N.naming, name = $("n-book")?.value.replace(/\s+/g, " ").trim(); if (!id) return;
+  N.naming = null;
+  const taken = same(name || "", "Journal") || same(name || "", "All") || N.books.some((b) => b.id !== id && same(b.name, name || ""));
+  if (yes && name && !taken) { if (id === "new") { const b = { id: `b${Date.now()}`, name }; N.books.push(b); N.tab = b.id; } else N.books.find((b) => b.id === id).name = name; keep(); }
+  drawSide(); around();
+}
+function moveTo(n, book) {
+  const was = n.book; if ((was || "") === (book || "")) return;
+  n.book = book || undefined; keep(); around();
+  toast(book ? `Moved to ${bookName(book)}.` : `Taken out of ${bookName(was)}.`, () => { note(n.id).book = was; });
+}
+function freshLinks() { for (const l of $("n-body")?.querySelectorAll(".nl") || []) l.classList.toggle("missing", !byTitle(l.dataset.nLink)); }
+
+// ---------- The editor
+const caret = () => { const s = getSelection(); return s.rangeCount ? s.getRangeAt(0) : null; };
+const blockAt = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.("#n-body > .b");
+function place(node, offset) { const r = document.createRange(); r.setStart(node, offset); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+const placeStart = (b) => place(b.firstChild?.nodeType === 3 ? b.firstChild : b, 0);
+function newBlock(k) { const b = document.createElement("div"); b.className = "b"; b.dataset.k = k; return b; }
+const empty = (b) => !inlineMd(b).trim();
+const pad = (b) => { if (empty(b)) b.innerHTML = "<br>"; };
+function textBefore(b) { const r = caret().cloneRange(); r.setStart(b, 0); return r.toString().replace(/\u200b/g, ""); }
+function tidy() {
+  const ed = $("n-body");
+  for (const c of [...ed.childNodes]) if (!(c.nodeType === 1 && c.classList.contains("b"))) { if (c.nodeType === 3 && c.data.trim()) { const b = newBlock("p"); c.replaceWith(b); b.append(c); place(c, c.length); } else c.remove(); }
+  if (!ed.children.length) { const b = newBlock("p"); b.innerHTML = "<br>"; ed.append(b); placeStart(b); }
+}
+function changed() {
+  const n = cur(); n.body = readBody(); touch(n);
+  $("n-body").classList.toggle("blank", $("n-body").children.length === 1 && $("n-body").firstChild.dataset.k === "p" && empty($("n-body").firstChild));
+  around(); wonder(n);
+}
+// Typing Markdown turns into the real thing as you go.
+function rules() {
+  const r = caret(); if (!r?.collapsed || r.startContainer.nodeType !== 3) return;
+  const node = r.startContainer, b = blockAt(node); if (!b || b.dataset.k === "code") return;
+  const before = node.data.slice(0, r.startOffset).replace(/\u00a0/g, " ");
+  const start = b.firstChild === node && before.match(/^(- \[([ x]?)\]|\[([ x]?)\]|##|#|-|\*|>|\d+\.) $/);
+  if (start) {
+    const s = start[1], k = s.includes("[") ? "check" : s === "##" ? "h2" : s === "#" ? "h1" : s === ">" ? "quote" : /\d/.test(s) ? "ol" : "ul";
+    if (b.dataset.k === "p" || (k === "check" && b.dataset.k === "ul")) { node.deleteData(0, r.startOffset); b.dataset.k = k; if (/x/.test(s)) b.setAttribute("data-done", ""); pad(b); placeStart(b); return; }
+  }
+  const link = before.match(/\[\[([^\[\]]+)\]\]$/);
+  if (link) return putLink(node, link.index, r.startOffset, link[1].trim());
+  for (const [re, tag] of [[/\*\*([^*]+)\*\*$/, "strong"], [/(?<!\*)\*([^*\s][^*]*)\*$/, "em"], [/`([^`]+)`$/, "code"]]) {
+    const m = before.match(re); if (!m) continue;
+    const cut = document.createRange(); cut.setStart(node, m.index); cut.setEnd(node, r.startOffset); cut.deleteContents();
+    const el = document.createElement(tag), after = document.createTextNode("\u200b"); el.textContent = m[1]; cut.insertNode(after); cut.insertNode(el); place(after, 1); return;
+  }
+}
+function putLink(node, from, to, title) {
+  const hit = byTitle(title), cut = document.createRange(); cut.setStart(node, from); cut.setEnd(node, to); cut.deleteContents();
+  const t = document.createElement("template"); t.innerHTML = linkHTML(hit ? hit.title : title);
+  const after = document.createTextNode("\u200b "); cut.insertNode(after); cut.insertNode(t.content.firstChild); place(after, 2);
+}
+
+// One small menu serves Links ([[ or @) and block kinds (/).
+let menu = null;
+const KINDS = [["h1", "Heading", "#"], ["h2", "Small heading", "##"], ["ul", "List", "-"], ["ol", "Numbered list", "1."], ["check", "Checkbox", "[ ]"], ["quote", "Quote", ">"], ["code", "Code", ""], ["p", "Plain text", ""]];
+const closeMenu = () => { menu = null; $("n-menu").hidden = true; };
+function seekMenu() {
+  const r = caret(); if (!r?.collapsed || r.startContainer.nodeType !== 3) return closeMenu();
+  const node = r.startContainer, b = blockAt(node); if (!b || b.dataset.k === "code") return closeMenu();
+  const before = node.data.slice(0, r.startOffset).replace(/\u00a0/g, " ");
+  const m = before.match(/\[\[([^\[\]]*)$/) || before.match(/(?<=^|[\s\u200b])@([^@\[\]]{0,40})$/), slash = b.firstChild === node && before.match(/^\/(\w*)$/);
+  let items = [], from = 0;
+  if (slash) items = KINDS.filter((k) => k[1].toLowerCase().includes(slash[1].toLowerCase())).map((k) => ({ label: k[1], meta: k[2], kind: k[0] }));
+  else if (m) {
+    const q = m[1].trim(), all = recent().filter((n) => n.title && n.id !== N.open && n.title.toLowerCase().includes(q.toLowerCase())); from = m.index;
+    items = all.slice(0, 6).map((n) => ({ label: n.title, meta: n.when, link: n.title }));
+    if (q && !byTitle(q) && (m[0].startsWith("[[") || (!/\s$/.test(m[1]) && q.split(" ").length < 4))) items.push({ label: `“${q}”`, meta: "not written yet", link: q });
+  }
+  if (!items.length) return closeMenu();
+  menu = { items, at: 0, node, from, to: r.startOffset, block: b };
+  const box = r.getBoundingClientRect(), y0 = box.bottom || b.getBoundingClientRect().bottom, x0 = box.left || b.getBoundingClientRect().left;
+  drawMenu(); const el = $("n-menu"); el.hidden = false;
+  el.style.left = Math.max(8, Math.min(innerWidth - 278, x0 - 10)) + "px"; el.style.top = (y0 + el.offsetHeight + 14 > innerHeight ? y0 - 34 - el.offsetHeight : y0 + 8) + "px";
+}
+function drawMenu() { $("n-menu").innerHTML = menu.items.map((x, i) => `<button type="button" role="option" aria-selected="${i === menu.at}" data-n-pick="${i}"><span class="line">${esc(x.label)}</span><span class="meta serif">${esc(x.meta)}</span></button>`).join(""); $("n-menu").children[menu.at]?.scrollIntoView({ block: "nearest" }); }
+function pick(i) {
+  const m = menu, x = m.items[i]; closeMenu(); if ("book" in x) return moveTo(cur(), x.book); $("n-body").focus();
+  if (x.kind) { m.node.deleteData(0, m.to); m.block.dataset.k = x.kind; m.block.removeAttribute("data-done"); pad(m.block); placeStart(m.block); }
+  else putLink(m.node, m.from, m.to, x.link);
+  changed();
+}
+function enterKey() {
+  const r = caret(); if (!r) return; if (!r.collapsed) r.deleteContents(); tidy();
+  const b = blockAt(caret().startContainer); if (!b) return;
+  const k = b.dataset.k;
+  if (empty(b) && k !== "p") { b.dataset.k = "p"; b.removeAttribute("data-done"); pad(b); placeStart(b); return changed(); }
+  const rest = caret().cloneRange(); rest.setEnd(b, b.childNodes.length);
+  const next = newBlock(["h1", "h2"].includes(k) ? "p" : k); next.append(rest.extractContents()); b.after(next); pad(b); pad(next); placeStart(next);
+  next.scrollIntoView({ block: "nearest" }); changed();
+}
+function backKey(e) {
+  const r = caret(), b = r?.collapsed && blockAt(r.startContainer); if (!b || textBefore(b)) return;
+  const first = r.startContainer === b ? r.startOffset === 0 || empty(b) : !b.querySelector(".nl") || b.firstChild.contains(r.startContainer); if (!first) return;
+  e.preventDefault();
+  if (b.dataset.k !== "p") { b.dataset.k = "p"; b.removeAttribute("data-done"); pad(b); placeStart(b); return changed(); }
+  const prev = b.previousElementSibling; if (!prev) return;
+  if (empty(prev)) { prev.remove(); placeStart(b); return changed(); }
+  prev.querySelector(":scope > br")?.remove(); const mark = document.createTextNode("\u200b"); prev.append(mark); if (!empty(b)) prev.append(...b.childNodes); b.remove(); place(mark, 1); changed();
+}
+document.addEventListener("input", (e) => {
+  if (e.target.id === "n-body") { tidy(); if (!e.isComposing) { rules(); seekMenu(); } changed(); }
+  if (e.target.id === "n-search") { N.q = e.target.value; $("n-list").innerHTML = listHTML(); }
+  if (e.target.id === "n-title") { N.clash = null; const n = cur(); $("n-sub").innerHTML = e.target.value ? subHTML({ ...n, sug: null }) : subHTML(n); $("n-ghost").innerHTML = e.target.value ? "" : ghostHTML(n); }
+});
+document.addEventListener("paste", (e) => {
+  if (!e.target.closest?.("#n-body")) return; e.preventDefault();
+  const text = e.clipboardData.getData("text/plain").replace(/\r/g, "");
+  if (!text.includes("\n")) return document.execCommand("insertText", false, text);
+  const b = blockAt(caret().startContainer), t = document.createElement("template"); t.innerHTML = blocksHTML(text); const last = t.content.lastElementChild; b.after(t.content); if (empty(b)) b.remove(); place(last, last.childNodes.length); changed();
+});
+document.addEventListener("focusout", (e) => {
+  if (e.target.id === "n-title") { commitTitle(); calmly(() => { if (state.focus === "notes" && $("n-title")) { if (!N.clash) $("n-title").value = cur()?.title ?? ""; around(); } }); }
+  if (e.target.id === "n-book") calmly(() => finishBook(true));
+  if (e.target.id === "n-body") setTimeout(() => { if (document.activeElement?.id !== "n-body") closeMenu(); }, 150);
+});
+document.addEventListener("pointerdown", (e) => {
+  if (e.target.closest("#n-menu")) e.preventDefault();
+  const b = e.target.closest?.('#n-body > [data-k="check"]');
+  if (b && e.clientX - b.getBoundingClientRect().left < 24) { e.preventDefault(); b.toggleAttribute("data-done"); changed(); }
+});
+// Drag a Note from the list onto a Notebook's name. On a phone, the Note itself has the same choice.
+let lift = null;
+document.addEventListener("pointerdown", (e) => { const row = e.pointerType !== "touch" && e.button === 0 && e.target.closest("#n-list .n-row"); lift = row ? { n: note(row.dataset.nOpen), x: e.clientX, y: e.clientY } : null; });
+document.addEventListener("pointermove", (e) => {
+  if (!lift || lift.n.day || (!lift.el && Math.hypot(e.clientX - lift.x, e.clientY - lift.y) < 6)) return;
+  if (!lift.el) { lift.el = document.createElement("div"); lift.el.id = "n-held"; lift.el.textContent = lift.n.title || firstLine(lift.n); document.body.append(lift.el); }
+  lift.el.style.left = e.clientX + 12 + "px"; lift.el.style.top = e.clientY + 8 + "px";
+  const tab = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-n-tab]:not([data-n-tab="journal"])'); lift.to = tab?.dataset.nTab;
+  for (const t of $("n-tabs").children) t.classList.toggle("over", t === tab);
+});
+for (const x of ["pointerup", "pointercancel"]) document.addEventListener(x, () => {
+  const l = lift; lift = null; if (!l?.el) return; l.el.remove();
+  swallowClick = true; setTimeout(() => { swallowClick = false; });
+  for (const t of $("n-tabs").children) t.classList.remove("over");
+  if (x === "pointerup" && l.to) moveTo(l.n, l.to === "all" ? "" : l.to);
+});
+document.addEventListener("click", (e) => {
+  const at = (s) => e.target.closest(s); let el;
+  if (at("[data-n-move]")) {
+    if (menu) return closeMenu();
+    const r = e.target.getBoundingClientRect(), n = cur();
+    menu = { items: [...N.books.filter((b) => b.id !== n.book).map((b) => ({ label: b.name, meta: "", book: b.id })), ...(n.book ? [{ label: "No Notebook", meta: "", book: "" }] : [])], at: -1 };
+    if (!menu.items.length) { menu = null; return nameBook("new"); }
+    drawMenu(); $("n-menu").hidden = false; $("n-menu").style.left = Math.max(8, Math.min(innerWidth - 278, r.left - 10)) + "px"; $("n-menu").style.top = r.bottom + 8 + "px"; return;
+  }
+  if (menu && menu.at === -1 && !at("#n-menu")) closeMenu();
+  if (el = at("[data-n-tab]")) { N.tab = el.dataset.nTab; N.q = $("n-search").value = ""; return drawSide(); }
+  if (at("[data-n-newbook]")) return nameBook("new");
+  if (at("[data-n-rebook]")) return nameBook(N.tab);
+  if (at("[data-n-today]")) return todaysEntry();
+  if (at("[data-n-delbook]")) {
+    const i = N.books.findIndex((b) => b.id === N.tab), b = N.books[i], ids = N.list.filter((n) => n.book === b.id).map((n) => n.id);
+    N.books.splice(i, 1); for (const id of ids) note(id).book = undefined; N.tab = "all"; keep(); drawSide(); around();
+    return toast(`Deleted the Notebook “${b.name}”. ${ids.length === 1 ? "Its Note is" : "Its Notes are"} still here.`, () => { N.books.splice(i, 0, b); for (const id of ids) if (note(id)) note(id).book = b.id; N.tab = b.id; });
+  }
+  if (el = at("[data-n-pick]")) return pick(Number(el.dataset.nPick));
+  if (el = at("[data-n-accept]")) return accept(note(el.dataset.nAccept));
+  if (el = at("[data-n-link]")) { const t = el.dataset.nLink, hit = byTitle(t); if (hit) return openNote(hit.id); const n = startNote(t); n.book = cur().day ? undefined : cur().book; return openNote(n.id); }
+  if (el = at("[data-n-open]")) return openNote(el.dataset.nOpen);
+  if (at("[data-n-new]")) { N.q = ""; if (N.tab === "journal") return todaysEntry(); const n = startNote(); if (N.tab !== "all") n.book = N.tab; openNote(n.id); return $("n-body")?.focus(); }
+  if (at("[data-n-back]")) { commitTitle(); sweep(); N.reading = false; return render(); }
+  if (at("[data-n-solo]")) { commitTitle(); N.solo = !N.solo; keep(); return render(); }
+  if (at("[data-n-raw]")) { N.raw = !N.raw; keep(); return render(); }
+  if (at("[data-n-dismiss]")) { cur().sug = null; keep(); return around(); }
+  if (at("[data-n-clash]")) { const t = N.clash.free; N.clash = null; rename(cur(), t); $("n-title").value = t; freshLinks(); return around(); }
+  if (el = at("[data-n-card]")) { N.card = N.card === el.dataset.nCard ? null : el.dataset.nCard || null; return around(); }
+  if (el = at("[data-n-ai]")) { N.ai = el.dataset.nAi === "on"; N.card = null; for (const n of N.list) if (!n.title) { if (!N.ai) n.sug = null; n.sugDone = false; wonder(n, 900); } keep(); return around(); }
+  if (at("[data-n-del]")) {
+    const n = cur(), i = N.list.indexOf(n); N.list.splice(i, 1); N.clash = null; N.open = recent()[0]?.id; N.reading = false; keep(); render({ animate: true });
+    if (n.title || n.body) toast(`Deleted ${n.title ? `“${n.title}”` : "an untitled Note"}.`, () => { N.list.splice(i, 0, n); N.open = n.id; N.reading = true; });
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.id === "n-book" && (e.key === "Enter" || e.key === "Escape")) { e.preventDefault(); return finishBook(e.key === "Enter"); }
+  if (e.key === "Escape" && menu?.at === -1) return closeMenu();
+  const id = e.target.id; if (!["n-body", "n-title", "n-cap", "n-search"].includes(id) || e.isComposing) return;
+  if (id === "n-body" && menu && menu.at >= 0) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menu.at = (menu.at + (e.key === "ArrowDown" ? 1 : -1) + menu.items.length) % menu.items.length; return drawMenu(); }
+    if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return pick(menu.at); }
+    if (e.key === "Escape") { e.preventDefault(); return closeMenu(); }
+  }
+  if (id === "n-cap") {
+    const last = recent().slice(0, 4).find((n) => !n.title && n.sug);
+    if (e.key === "Tab" && !e.shiftKey && last) { e.preventDefault(); return accept(last); }
+    if (e.key === "Escape" && last) { last.sug = null; keep(); return refresh(); }
+    if (e.key === "Enter" && e.target.value.trim()) { const n = startNote("", e.target.value.trim()); keep(); e.target.value = ""; refresh(); wonder(n, 1200); }
+    return;
+  }
+  if (id === "n-search") { if (e.key === "Enter" && found()[0]) openNote(found()[0].id); return; }
+  const n = cur(), offered = !n.title && n.sug && !$("n-title").value;
+  if (e.key === "Tab" && !e.shiftKey && offered) { e.preventDefault(); return accept(n); }
+  if (e.key === "Escape" && offered) { n.sug = null; keep(); return around(); }
+  if (id === "n-title" && e.key === "Enter") { e.preventDefault(); commitTitle(); around(); if (!N.clash) $("n-body").focus(); return; }
+  if (id !== "n-body") return;
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { const b = blockAt(caret()?.startContainer); if (b?.dataset.k === "check") { e.preventDefault(); b.toggleAttribute("data-done"); changed(); } return; }
+  if (e.key === "Enter") { e.preventDefault(); return enterKey(); }
+  if (e.key === "Backspace") backKey(e);
+});
+for (const n of N.list) wonder(n, 1500);
+
+// ---------- Clicks and keys
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  if (t.closest("[data-expand]")) return setFocus("assistant");
+  if (t.dataset.swatch) { state.picking = state.picking === t.dataset.swatch ? null : t.dataset.swatch; return render(); }
+  if (t.dataset.tintPick !== undefined) {
+    const f = t.closest(".panel").dataset.panel;
+    if (t.dataset.tintPick) state.colors[f] = t.dataset.tintPick; else delete state.colors[f];
+    state.picking = null; persist(); return render();
+  }
+  if (t.dataset.tab) { state.emailTab = t.dataset.tab; return render(); }
+  const c = state.cal;
+  if (t.closest("[data-suggest]")) {
+    const found = suggestTimes();
+    c.suggest = found.length ? found : null;
+    state.messages.push({ from: "assistant", text: found.length ? `I've pencilled in times for ${found.length} Tasks on your Calendar. Tick the ones you want.` : "Everything with a time already has one, or there's no free stretch left this week." });
+    return render();
+  }
+  if (t.dataset.sgYes) { acceptSuggestion(c.suggest.find((x) => x.id === Number(t.dataset.sgYes))); return render(); }
+  if (t.dataset.sgNo) { c.suggest = c.suggest.filter((x) => x.id !== Number(t.dataset.sgNo)); if (!c.suggest.length) c.suggest = null; return render(); }
+  if (t.closest("[data-sg-all]")) { [...c.suggest].forEach(acceptSuggestion); return render(); }
+  if (t.closest("[data-sg-none]")) { c.suggest = null; return render(); }
+  if (t.dataset.view) { c.view = t.dataset.view; if (c.view === "week") c.offset = Math.floor((date(c.day) - date("2026-11-23")) / 864e5 / 7); return render(); }
+  if (t.dataset.step !== undefined) {
+    const n = Number(t.dataset.step);
+    if (n === 0) { c.offset = 0; c.day = TODAY; } else if (c.view === "week") c.offset += n; else c.day = addDays(c.day, n);
+    return render();
+  }
+  const head = t.closest("[data-dayview]");
+  if (head) { c.view = "day"; c.day = head.dataset.dayview; return render(); }
+  const chip = t.closest("[data-cal]");
+  if (chip) { const k = chip.dataset.cal; c.off = c.off.includes(k) ? c.off.filter((x) => x !== k) : [...c.off, k]; save("nexo-notes-cals-off", c.off); return render(); }
+  if (t.closest("[data-del]")) { const ev = EVENTS.find((x) => x.id === t.closest("[data-ev]").dataset.ev); EVENTS.splice(EVENTS.indexOf(ev), 1); return render(); }
+  if (t.dataset.nav) return setFocus(t.dataset.nav);
+  if (t.dataset.toggle) { const task = state.tasks.find((x) => x.id === Number(t.dataset.toggle)); task.done = !task.done; render(); }
+});
+document.addEventListener("keydown", (e) => {
+  const t = e.target;
+  if ((t.classList?.contains("panel") || t.classList?.contains("slip")) && e.key === "Enter") return setFocus(t.dataset.panel || t.dataset.slip);
+  if ((t.id === "new-task" || t.id === "new-when") && e.key === "Enter" && $("new-task").value.trim()) {
+    const when = parseWhen($("new-when").value);
+    if ($("new-when").value.trim() && !when) { $("new-when").value = ""; $("new-when").placeholder = "Try 14:00–15:00"; $("new-when").focus(); return; }
+    state.tasks.push({ id: Date.now(), title: $("new-task").value.trim(), done: false, day: TODAY, ...(when || {}) }); render(); $("new-task").focus(); return;
+  }
+  if (t.id === "ev-edit" && (e.key === "Enter" || e.key === "Escape")) return finishEditing(e.key === "Enter");
+  if ((t.id === "chat-focus" || t.id === "chat-panel") && e.key === "Enter") sendMessage(t.value, t.id);
+});
+$("reset").onclick = () => {
+  ["nexo-notes-layout-v4", "nexo-notes-tucked", "nexo-notes-detached", "nexo-notes-colors"].forEach(forget);
+  forget("nexo-notes-data-1"); Object.assign(N, { list: structuredClone(SEED), books: structuredClone(BOOKS), tab: "all", naming: null, open: "raft", q: "", solo: false, raw: false, ai: true, clash: null, card: null }); for (const n of N.list) wonder(n, 1500);
+  state.tucked = { reading: { side: "left", y: 480 } }; state.detached = []; state.overCal = ["today"]; state.overNotes = []; state.colors = {}; state.focus = "notes"; loadLayout(); render({ animate: true });
+};
+
+loadLayout();
+if (!features().includes(state.focus)) state.focus = "notes";
+render();
+</script>
+</body></html>
