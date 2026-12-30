@@ -71,6 +71,13 @@
       "when": 1798466618326,
       "tag": "0009_journal",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798592381810,
+      "tag": "0010_suggested_titles",
+      "breakpoints": true
     }
   ]
 }

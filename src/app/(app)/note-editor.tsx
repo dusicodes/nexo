@@ -21,6 +21,7 @@ export function NoteEditor({
   linkable,
   onChange,
   onFollow,
+  onKeyAfterMenu,
 }: {
   body: string;
   autoFocus: boolean;
@@ -31,6 +32,11 @@ export function NoteEditor({
   onChange: (body: string) => void;
   /** The owner clicked a Link with this title. */
   onFollow: (title: string) => void;
+  /**
+   * Sees a key before the editor does, while no menu is open (a menu has its
+   * keys first); true if it took the key, as Tab does for a Suggested title.
+   */
+  onKeyAfterMenu?: (event: React.KeyboardEvent) => boolean;
 }) {
   const [opened] = useState(() => parseMarkdown(body));
   // What the editor last said. Opening a Note must not count as changing it,
@@ -122,7 +128,14 @@ export function NoteEditor({
 
   // Captured, so the menu's keys never reach the editor.
   const onKeyDownCapture = (event: React.KeyboardEvent) => {
-    if (menu === null || event.nativeEvent.isComposing) {
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
+    if (menu === null) {
+      if (onKeyAfterMenu?.(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       return;
     }
     const count = menu.choices.length;

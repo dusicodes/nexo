@@ -146,6 +146,7 @@ Boundary rules:
 | Searching Notes | `search` in the Notes module (issue #60): reads the Notes of one Notebook or all, and matches titles and bodies in a pure function (`src/notes/search.ts`) over the text as it reads, without Markdown marks, ignoring case. Title matches come first. No index is kept: 500 Notes of 2,000 characters took about 0.2 s. Tested | `implemented` |
 | Exporting Notes | `GET /api/notes/export` (issue #62, ADR-0004), which checks the session itself as the proxy leaves `/api` open: `everyNote` in the Notes module reads every stored Note, oldest first, with its Notebook's name, and a pure function (`src/notes/export-names.ts`) names one `.md` file per Note, holding the body exactly as stored, in a folder per Notebook. Untitled Notes are numbered, characters file names can't hold become "-", and clashing names, even by case alone, get a number. Zipped with `fflate` and sent as `nexo-notes.zip`. Naming and the route are tested | `implemented` |
 | The Journal | Not a `notebooks` row: an Entry is a Note with a nullable, unique `notes.journal_day`, the owner's local day as `YYYY-MM-DD` text sent by the browser (D11), so the database holds a day to at most one Entry. Read and written through the Notes module (`notes.ts`, `notebooks.ts`, the pure `journal.ts`, issue #63). A write with `startOn` starts the day's Entry, titled with the date ("Friday 18 December 2026") and in no Notebook; if the day has its Entry already, or another Note has that title, what is written is kept as a plain untitled Note instead. An Entry's title is refused any change, a move to a Notebook is refused, and no Note can be moved into the Journal. An Entry with no body counts as empty, so it is not listed and is thrown away when left. Search takes the Journal as one more place (`JOURNAL`), listing Entries by day, and export puts Entries in a `Journal` folder. Restoring a deleted Entry whose day or title was taken meanwhile brings it back as a plain Note. Tested against in-memory PGlite with the real migrations | `implemented` |
+| Suggested titles | Two columns on `notes` (migration `0010_suggested_titles`): `suggested_title`, the one on offer, and `title_asked`, so one is made once per untitled stretch; typing a title clears both, and so does switching off. The switch is a `settings` key (`notes.suggestedTitles`), read and written only through `src/notes/suggested-titles.ts` (issue #64). Tested against in-memory PGlite with a mocked AI SDK model | `implemented` |
 | Multi-device sync | None; seam reserved. Options: self-hosted Postgres hub, E2EE sync service, file-based snapshot sync | `deferred` (revisit after v1) |
 
 - **Data ownership:** each module writes its entities only through repositories. The UI
@@ -234,7 +235,14 @@ title says "in Journal" instead of offering a move. A line in
 the Notes Panel (`notes-summary.tsx`, issue #61) writes a quick untitled Note, in no
 Notebook, without leaving the Focus; a retry after a failed save keeps the same id. "Export
 all as .md" under the list saves what is still being typed, then fetches the zip, so a
-failed export says so without leaving the page. The shell, the Notes view and the Calendar view themselves have no automated
+failed export says so without leaving the page. Suggested titles (issue #64): "Suggested
+titles: off" under the list opens a card saying what is sent, with the switch (there, as in
+the mockup, until the Settings sheet of issue #67 lands; ADR-0005 puts it in Settings). About two
+seconds after typing stops in an untitled Note, and two seconds after a quick Note is
+written, the page saves the text, then asks the server, never while offline; a failed call
+says nothing. The suggestion shows faded in the title's place, as "Title?" in the list and
+the Panel; Tab accepts it from the title, the body (after the Link and command menu) or the
+quick-capture line, Escape dismisses it, clicking accepts. The shell, the Notes view and the Calendar view themselves have no automated
 test and were checked by hand in a browser. Panel dragging, colours, Tucked Panels (including the other Panels tucking
 while the Calendar is the Focus, ADR-0001), and the Assistant as the starting Focus are
 not built.
@@ -300,11 +308,15 @@ provider data before it is cached into the local database.
   confirmation rendered by the UI, and is disabled by default until the user enables the
   integration's write scope.
 
-**Background AI uses (`selected`, D15, ADR-0005):** an AI call the user did not start runs
+**Background AI uses (`implemented`, D15, ADR-0005):** an AI call the user did not start runs
 only if its own named switch is on. Suggested titles is the first: once per untitled Note,
 after a pause in typing, it sends that Note's body (up to 2,000 characters) and the other
 Notes' titles to the provider. The result is only offered; accepting it is the user's act.
 The check belongs on the server, in front of the provider call, not only in the page.
+Built in `src/notes/suggested-titles.ts` (issue #64), through the AI SDK seam
+(`src/ai/agent.ts`) with no tools: the Note's text is fenced as untrusted, and only the
+reply's first line is kept, as a plain-text title of at most 60 characters, made free of
+the other titles' names ("Meeting 2") and checked again on accepting.
 
 **Enforcement:** the tool registry enforces these classes mechanically. Prompts are not
 the enforcement layer: model output is untrusted input, and no prompt can elevate a tool
@@ -461,7 +473,8 @@ written, edited and deleted with undo, and the latest ones show in a Notes Panel
 #57), and link to each other with `[[Title]]`, shown from both ends and kept through a
 rename (issue #59), and be grouped in Notebooks (issue #58), searched (issue #60), written quickly from the
 Notes Panel (issue #61) and exported as `.md` files (issue #62), and a Journal keeps an
-Entry a day (issue #63); Suggested titles are not built. Today is
+Entry a day (issue #63), and untitled Notes can be given a Suggested title once the owner
+switches those on (issue #64). Today is
 styled in the nexo design language (warm paper, Ink dark and Daybook light palettes as
 theme tokens in `src/app/globals.css`, Inter Tight for the user's words and italic
 Newsreader for nexo's own, ink marks), which every later surface follows; the rules are
@@ -534,7 +547,8 @@ out-of-scope sections, and change only with the PRD):
 
 - **D15** Background AI uses are switched on one by one, each named, off until then and
   sending the least it needs (ADR
-  `docs/adr/0005-background-ai-uses-are-switched-on-one-by-one.md`; `selected`). Amends
+  `docs/adr/0005-background-ai-uses-are-switched-on-one-by-one.md`; `implemented` for
+  Suggested titles, issue #64). Amends
   principle 2.
 
 **Recording further decisions:** significant decisions beyond this list get a dated entry
@@ -597,6 +611,9 @@ link); update section 13 for lasting decisions; write a short ADR in
 
 **Change log:**
 
+- 2026-12-30 - Suggested titles (issue #64, spec #55): the first background AI use, behind
+  its own switch under the Notes list, checked on the server. `notes.suggested_title` and
+  `notes.title_asked` (migration `0010_suggested_titles`). Updates sections 6, 7, 8, 12 and 13.
 - 2026-12-28 - The Journal (issue #63, spec #55): Entries are Notes with a unique
   `journal_day` (migration `0009_journal`), not a Notebook row. Updates sections 6, 7 and 12.
 - 2026-12-28 - Exporting Notes (issue #62, spec #55): "Export all as .md" downloads one zip,

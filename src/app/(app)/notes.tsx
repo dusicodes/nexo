@@ -6,7 +6,8 @@ import { editedLabel } from "@/notes/edited";
 import { entryName, JOURNAL } from "@/notes/journal";
 import type { Backlink, FoundNote, NoteListing } from "@/notes/notes";
 import type { Marked } from "@/notes/search";
-import { cleanTitle, titleKey, type TitleClash } from "@/notes/titles";
+import { PROVIDER_NAME } from "@/ai/provider-name";
+import { cleanTitle, freeTitle, SUGGESTION_SENDS, titleKey, type TitleClash } from "@/notes/titles";
 import type { LocalDate } from "@/tasks/local-date";
 import { useLocalDate } from "./clock";
 import { noteDrafts, useSaveState } from "./note-drafts";
@@ -32,6 +33,10 @@ export function Notes({ item }: { item: string | null }) {
     viewed,
     books,
     open,
+    suggestion,
+    suggesting,
+    switchSuggestions,
+    dismissSuggestion,
     opening,
     clash,
     message,
@@ -150,6 +155,9 @@ export function Notes({ item }: { item: string | null }) {
               </p>
             )}
             {held !== null && <HeldNoteChip held={held}>{listedName(held.note)}</HeldNoteChip>}
+            {suggesting !== null && (
+              <SuggestedTitlesSwitch on={suggesting} onSwitch={switchSuggestions} />
+            )}
             {notes !== null && notes.length > 0 && <ExportNotes />}
           </aside>
 
@@ -192,6 +200,8 @@ export function Notes({ item }: { item: string | null }) {
                 editedAt={notes?.find((note) => note.id === open.id)?.editedAt ?? null}
                 day={day}
                 clash={clash}
+                suggestion={suggestion}
+                onDismissSuggestion={dismissSuggestion}
                 autoFocus={started}
                 notebook={
                   open.day === null ? (
@@ -247,6 +257,7 @@ export function Notes({ item }: { item: string | null }) {
           <span>/ : headings, lists and more</span>
           <span>[] : checkbox</span>
           <span>[[ or @ : link to a Note</span>
+          {suggesting === true && <span>Tab : take a Suggested title</span>}
         </footer>
       </div>
 
@@ -341,7 +352,9 @@ function NoteList({
                 {found?.body ? (
                   <MarkedText text={found.body} />
                 ) : note.title === "" ? (
-                  <span className="font-serif italic">Untitled</span>
+                  <span className="font-serif italic">
+                    {note.suggestedTitle === null ? "Untitled" : `${note.suggestedTitle}?`}
+                  </span>
                 ) : (
                   note.firstLine || " "
                 )}
@@ -375,6 +388,8 @@ function OpenNoteView({
   editedAt,
   day,
   clash,
+  suggestion,
+  onDismissSuggestion,
   autoFocus,
   notebook,
   onTitle,
@@ -390,6 +405,9 @@ function OpenNoteView({
   editedAt: string | null;
   day: LocalDate;
   clash: TitleClash | null;
+  /** The Suggested title on offer, or null. */
+  suggestion: string | null;
+  onDismissSuggestion: () => void;
   autoFocus: boolean;
   /** Says which Notebook the Note is in, and moves it. */
   notebook: React.ReactNode;
@@ -412,34 +430,85 @@ function OpenNoteView({
     onTitle(free);
     onTitleDone();
   };
+  // Shown only while nothing is typed in its place.
+  const offered = suggestion !== null && title === "" && note.day === null ? suggestion : null;
+  // Checked against the other titles again on accepting: one may have been taken since.
+  const accept = (offered: string) => take(freeTitle(offered, titles));
+  /** Tab accepts a Suggested title and Escape dismisses it; true if the key was for one. */
+  const suggestionKey = (event: React.KeyboardEvent) => {
+    if (offered === null || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) {
+      return false;
+    }
+    if (event.key === "Tab") {
+      accept(offered);
+      return true;
+    }
+    if (event.key === "Escape") {
+      onDismissSuggestion();
+      return true;
+    }
+    return false;
+  };
 
   return (
     <div ref={page}>
-      <textarea
-        rows={1}
-        value={title}
-        aria-label="Note title"
-        readOnly={note.day !== null}
-        placeholder="Untitled"
-        className="block field-sizing-content w-full resize-none bg-transparent text-[30px] leading-[1.18] font-medium tracking-[-0.02em] outline-none placeholder:font-serif placeholder:font-normal placeholder:text-faint placeholder:italic sm:text-4xl"
-        onChange={(event) => {
-          setTitle(event.target.value);
-          onTitle(event.target.value);
-        }}
-        onBlur={() => {
-          setTitle(cleanTitle(title));
-          onTitleDone();
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            toBody();
-          }
-        }}
-      />
+      <div className="relative">
+        <textarea
+          rows={1}
+          value={title}
+          aria-label="Note title"
+          aria-describedby={offered === null ? undefined : "suggested-title"}
+          readOnly={note.day !== null}
+          placeholder={offered === null ? "Untitled" : ""}
+          className="block field-sizing-content w-full resize-none bg-transparent text-[30px] leading-[1.18] font-medium tracking-[-0.02em] outline-none placeholder:font-serif placeholder:font-normal placeholder:text-faint placeholder:italic sm:text-4xl"
+          onChange={(event) => {
+            setTitle(event.target.value);
+            onTitle(event.target.value);
+          }}
+          onBlur={() => {
+            setTitle(cleanTitle(title));
+            onTitleDone();
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) {
+              return;
+            }
+            if (suggestionKey(event)) {
+              event.preventDefault();
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              toBody();
+            }
+          }}
+        />
+        {offered !== null && (
+          // Clicking through it reaches the title on a wide screen; tapping it accepts on a narrow one.
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="absolute top-0 left-0 max-w-full truncate text-left font-serif text-[30px] leading-[1.18] tracking-[-0.01em] text-faint italic motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500 sm:pointer-events-none sm:text-4xl"
+            onClick={() => accept(offered)}
+          >
+            {offered}
+          </button>
+        )}
+      </div>
       <div className="mt-2 flex min-h-5 flex-wrap items-baseline gap-x-2 text-sm leading-5 text-muted-foreground">
         <p role="status">
-          {clash === null ? (
+          {clash === null && offered !== null ? (
+            <span id="suggested-title">
+              <span className="font-serif italic">Suggested title “{offered}”.</span>{" "}
+              <kbd className="font-sans text-xs">Tab</kbd>{" "}
+              <button type="button" className={suggestionButton} onClick={() => accept(offered)}>
+                use it
+              </button>{" "}
+              <kbd className="ml-1.5 font-sans text-xs">Esc</kbd>{" "}
+              <button type="button" className={suggestionButton} onClick={onDismissSuggestion}>
+                leave untitled
+              </button>
+            </span>
+          ) : clash === null ? (
             <SaveLine id={note.id} editedAt={editedAt} day={day} />
           ) : (
             <>
@@ -466,9 +535,60 @@ function OpenNoteView({
           linkable={titles.filter((other) => titleKey(other) !== titleKey(title))}
           onChange={onBody}
           onFollow={onFollow}
+          onKeyAfterMenu={suggestionKey}
         />
       </div>
       {backlinks.length > 0 && <Backlinks links={backlinks} onOpen={onOpen} />}
+    </div>
+  );
+}
+
+const suggestionButton =
+  "text-link underline-offset-4 hover:text-link-hover hover:underline focus-visible:underline focus-visible:outline-none";
+
+/**
+ * "Suggested titles: off" (issue #64, ADR-0005): the switch for the first
+ * background AI use, which says what is sent before it is switched on.
+ */
+function SuggestedTitlesSwitch({
+  on,
+  onSwitch,
+}: {
+  on: boolean;
+  onSwitch: (on: boolean) => Promise<void>;
+}) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <div className="mt-6">
+      <button
+        type="button"
+        className={quiet}
+        aria-expanded={asking}
+        onClick={() => setAsking(!asking)}
+      >
+        Suggested titles: {on ? "on" : "off"}
+      </button>
+      {asking && (
+        <div className="mt-2 rounded-[10px] bg-muted px-3 py-2.5 text-[13px] text-muted-foreground">
+          <p className="font-serif italic">
+            {on ? "On. " : ""}When a Note has no title, its text (up to{" "}
+            {SUGGESTION_SENDS.toLocaleString("en-GB")} characters) and the titles of your other
+            Notes go to {PROVIDER_NAME}, the AI provider. Nothing else does.
+          </p>
+          <div className="mt-2 flex gap-4">
+            <button
+              type="button"
+              className={suggestionButton}
+              onClick={() => void onSwitch(!on).then(() => setAsking(false))}
+            >
+              {on ? "Switch off" : "Switch on"}
+            </button>
+            <button type="button" className={quiet} onClick={() => setAsking(false)}>
+              {on ? "Keep on" : "Leave off"}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

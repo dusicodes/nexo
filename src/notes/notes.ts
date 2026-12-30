@@ -32,6 +32,8 @@ export type Note = {
   day: LocalDate | null;
   /** When the owner last changed it, as an ISO instant. */
   editedAt: string;
+  /** The Suggested title on offer while it is untitled, or null (suggested-titles.ts). */
+  suggestedTitle: string | null;
 };
 
 /** A Note as a list shows it. */
@@ -101,8 +103,16 @@ export class TitleTakenError extends Error {
   }
 }
 
-function toNote({ id, title, body, notebookId, journalDay, updatedAt }: Row): Note {
-  return { id, title, body, notebookId, day: journalDay, editedAt: updatedAt.toISOString() };
+function toNote({ id, title, body, notebookId, journalDay, updatedAt, suggestedTitle }: Row): Note {
+  return {
+    id,
+    title,
+    body,
+    notebookId,
+    day: journalDay,
+    editedAt: updatedAt.toISOString(),
+    suggestedTitle,
+  };
 }
 
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -177,6 +187,7 @@ const toListing = (row: Row): NoteListing => ({
   notebookId: row.notebookId,
   day: row.journalDay,
   editedAt: row.updatedAt.toISOString(),
+  suggestedTitle: row.suggestedTitle,
 });
 
 /**
@@ -243,6 +254,10 @@ export async function write(id: string, changes: NoteChanges): Promise<Written> 
   // Only what was asked for is set, so a title and a body saved at once never undo each other.
   const set = {
     ...(changes.title === undefined ? {} : titleColumns(title)),
+    // A title typed replaces a Suggested title; one cleared lets another be made (suggested-titles.ts).
+    ...(before !== undefined && before.title !== title
+      ? { suggestedTitle: null, titleAsked: false }
+      : {}),
     ...(changes.body === undefined ? {} : { body }),
     updatedAt: now,
   };
@@ -392,7 +407,8 @@ const titleColumns = (title: string) => ({
   titleKey: title === "" ? null : titleKey(title),
 });
 
-async function otherTitles(id: string): Promise<string[]> {
+/** The titles of every titled Note but `id`. */
+export async function otherTitles(id: string): Promise<string[]> {
   const rows = await getDb()
     .select({ id: notes.id, title: notes.title })
     .from(notes)

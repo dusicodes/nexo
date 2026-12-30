@@ -3,6 +3,7 @@
 import type { NameProblem } from "@/notes/notebook-names";
 import * as notebooks from "@/notes/notebooks";
 import * as notes from "@/notes/notes";
+import * as suggestedTitles from "@/notes/suggested-titles";
 import { isLocalDate } from "@/tasks/local-date";
 import type { TitleClash } from "@/notes/titles";
 import { requireSession } from "./require-session";
@@ -104,6 +105,50 @@ export async function saveNote(id: string, changes: notes.NoteChanges): Promise<
     }
     throw error;
   }
+}
+
+/** Whether the owner has switched Suggested titles on. */
+export async function loadSuggestedTitles(): Promise<boolean> {
+  await requireSession();
+  return suggestedTitles.isOn();
+}
+
+export async function switchSuggestedTitles(on: boolean): Promise<void> {
+  await requireSession();
+  if (typeof on !== "boolean") {
+    throw new Error("Suggested titles are on or off.");
+  }
+  await suggestedTitles.switchTo(on);
+}
+
+/**
+ * Asks for a Suggested title for an untitled Note, once its text is saved.
+ * Null when none is made; a failed call to the provider is null too, as the
+ * page says nothing about it (issue #64).
+ */
+export async function suggestTitle(id: string): Promise<string | null> {
+  await requireSession();
+  checkId(id);
+  try {
+    return await suggestedTitles.suggest(id);
+  } catch (error) {
+    // The reason only: never the Note's text.
+    console.error("A Suggested title could not be made:", (error as Error).name);
+    return null;
+  }
+}
+
+/** Makes a Note's Suggested title its title; returns the title it got, or null if none was on offer. */
+export async function acceptSuggestedTitle(id: string): Promise<string | null> {
+  await requireSession();
+  checkId(id);
+  return suggestedTitles.accept(id);
+}
+
+export async function dismissSuggestedTitle(id: string): Promise<void> {
+  await requireSession();
+  checkId(id);
+  await suggestedTitles.dismiss(id);
 }
 
 /** Takes a rename back, with the Links it rewrote. */

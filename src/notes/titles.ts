@@ -29,3 +29,6 @@ export type TitleClash = { title: string; free: string };
 
 /** A Link as a pattern, its title in the one group. A title is never empty and holds no `|`. */
 export const LINK = String.raw`\[\[([^[\]|\n]*[^[\]|\s][^[\]|\n]*)\]\]`;
+
+/** How much of an untitled Note's text is sent to make a Suggested title (ADR-0005). */
+export const SUGGESTION_SENDS = 2_000;

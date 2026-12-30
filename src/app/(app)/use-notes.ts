@@ -12,13 +12,17 @@ import { noteDrafts, onNoteSaved } from "./note-drafts";
 import {
   deleteNote,
   discardEmptyNote,
+  dismissSuggestedTitle,
   loadBacklinks,
   loadNote,
   loadNotebooks,
   loadNotes,
+  loadSuggestedTitles,
   restoreNote,
+  switchSuggestedTitles,
   undoRename,
 } from "./notes-actions";
+import { askForTitle, SUGGEST_AFTER_MS } from "./suggest-title";
 import { useNotebooks } from "./use-notebooks";
 
 /** How long an "… · Undo" toast stays up. */
@@ -68,6 +72,12 @@ export function useNotes(first: string | null) {
   const current = useRef<OpenNote | null>(null);
   // Counts what was asked to be shown, so a Note that loads late never replaces a later choice.
   const asked = useRef(0);
+  // Whether Suggested titles are switched on; null until known.
+  const [suggesting, setSuggesting] = useState<boolean | null>(null);
+  // The same, for timers set before the last render.
+  const suggestingNow = useRef(false);
+  // Waits for typing in the open Note to stop before asking for a Suggested title.
+  const suggestTimer = useRef<number | undefined>(undefined);
 
   const reload = () =>
     loadNotes().then(setNotes, () => setMessage("Couldn't load your Notes again."));
@@ -110,12 +120,18 @@ export function useNotes(first: string | null) {
   useEffect(() => {
     let wanted = true;
     const start = async () => {
-      const [loaded, notebooks] = await Promise.all([loadNotes(), loadNotebooks()]);
+      const [loaded, notebooks, on] = await Promise.all([
+        loadNotes(),
+        loadNotebooks(),
+        loadSuggestedTitles(),
+      ]);
       if (!wanted) {
         return;
       }
       setNotes(loaded);
       setNotebooks(notebooks);
+      setSuggesting(on);
+      suggestingNow.current = on;
       const id = first ?? loaded[0]?.id;
       if (id === undefined) {
         return;
@@ -134,6 +150,7 @@ export function useNotes(first: string | null) {
     start().catch(() => wanted && setMessage("Couldn't load your Notes. Reload to try again."));
     return () => {
       wanted = false;
+      window.clearTimeout(suggestTimer.current);
       const left = current.current;
       current.current = null;
       if (left !== null) {
@@ -268,9 +285,66 @@ export function useNotes(first: string | null) {
         notebookId,
         day,
         editedAt: new Date().toISOString(),
+        // A title typed replaces the Suggested title, as saving it will on the server.
+        suggestedTitle:
+          title === "" ? (shown?.find((listed) => listed.id === id)?.suggestedTitle ?? null) : null,
       },
       ...(shown ?? []).filter((listed) => listed.id !== id),
     ]);
+
+  const offer = (id: string, suggestedTitle: string | null) =>
+    setNotes(
+      (shown) =>
+        shown?.map((listed) =>
+          listed.id === id && listed.title === "" ? { ...listed, suggestedTitle } : listed,
+        ) ?? null,
+    );
+
+  /**
+   * Asks for a Suggested title for the open Note about two seconds after
+   * typing in it stops, if it is untitled. The server decides the rest: the
+   * switch, a few words, once per Note.
+   */
+  const suggestLater = () => {
+    window.clearTimeout(suggestTimer.current);
+    const note = current.current;
+    if (note === null || note.title !== "" || note.day !== null || !suggestingNow.current) {
+      return;
+    }
+    const { id } = note;
+    suggestTimer.current = window.setTimeout(() => {
+      void askForTitle(id, () => current.current?.id === id && current.current.title === "").then(
+        (suggestion) => suggestion !== null && offer(id, suggestion),
+      );
+    }, SUGGEST_AFTER_MS);
+  };
+
+  /** Escape: the open Note's Suggested title goes, and no other is made for it. */
+  const dismissSuggestion = () => {
+    const id = current.current?.id;
+    if (id !== undefined) {
+      offer(id, null);
+      void dismissSuggestedTitle(id).catch(() => {});
+    }
+  };
+
+  /** Switches Suggested titles on or off; off takes away every one not yet accepted. */
+  const switchSuggestions = async (on: boolean) => {
+    try {
+      await switchSuggestedTitles(on);
+    } catch {
+      setMessage(`Couldn't switch Suggested titles ${on ? "on" : "off"}.`);
+      return;
+    }
+    setSuggesting(on);
+    suggestingNow.current = on;
+    if (on) {
+      suggestLater();
+    } else {
+      window.clearTimeout(suggestTimer.current);
+      setNotes((shown) => shown?.map((listed) => ({ ...listed, suggestedTitle: null })) ?? null);
+    }
+  };
 
   const unlist = (id: string) =>
     setNotes((shown) => shown?.filter((listed) => listed.id !== id) ?? null);
@@ -325,7 +399,13 @@ export function useNotes(first: string | null) {
       return;
     }
     close();
-    show({ id: crypto.randomUUID(), title: "", body: "", notebookId: books.viewing, day: null });
+    show({
+      id: crypto.randomUUID(),
+      title: "",
+      body: "",
+      notebookId: books.viewing,
+      day: null,
+    });
   };
 
   /**
@@ -350,7 +430,13 @@ export function useNotes(first: string | null) {
       return;
     }
     close();
-    show({ id: crypto.randomUUID(), title, body: "", notebookId: null, day: today });
+    show({
+      id: crypto.randomUUID(),
+      title,
+      body: "",
+      notebookId: null,
+      day: today,
+    });
   };
 
   /**
@@ -392,6 +478,7 @@ export function useNotes(first: string | null) {
       ...(note.day === null ? { startIn: note.notebookId } : { startOn: note.day }),
     });
     list(note);
+    suggestLater();
   };
 
   const changeTitle = (typed: string) => {
@@ -405,12 +492,16 @@ export function useNotes(first: string | null) {
     current.current = note;
     noteDrafts.write(note.id, { title, startIn: note.notebookId });
     list(note);
+    // Not asked while the title is being typed: clearing it may be the start of a new one.
+    window.clearTimeout(suggestTimer.current);
   };
 
   /** Saves the open Note without waiting for a pause, as when its title is done. */
   const saveNow = () => {
     if (current.current !== null) {
       void noteDrafts.settle(current.current.id);
+      // A title left empty lets another Suggested title be made.
+      suggestLater();
     }
   };
 
@@ -485,6 +576,12 @@ export function useNotes(first: string | null) {
     viewed,
     books,
     open,
+    /** The open Note's Suggested title, or null while there is none. */
+    suggestion:
+      (open !== null && notes?.find((note) => note.id === open.id)?.suggestedTitle) || null,
+    suggesting,
+    switchSuggestions,
+    dismissSuggestion,
     opening,
     clash,
     message,
@@ -509,7 +606,13 @@ async function fetchNote(id: string): Promise<OpenNote> {
   try {
     const { title, body, notebookId, day } = await loadNote(id);
     const unsaved = noteDrafts.unsaved(id);
-    return { id, title: unsaved?.title ?? title, body: unsaved?.body ?? body, notebookId, day };
+    return {
+      id,
+      title: unsaved?.title ?? title,
+      body: unsaved?.body ?? body,
+      notebookId,
+      day,
+    };
   } catch (error) {
     const unsaved = noteDrafts.unsaved(id);
     if (unsaved === undefined) {
