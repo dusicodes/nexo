@@ -1,6 +1,7 @@
 "use server";
 
 import * as calendars from "@/calendars/calendars";
+import type { EventTimes } from "@/events/events";
 import type { CalendarColour } from "@/calendar/colours";
 import { requireSession } from "./require-session";
 
@@ -119,4 +120,103 @@ export async function loadExternalEvents(
   checkText(from, "A start");
   checkText(to, "An end");
   return calendars.eventsBetween(new Date(from), new Date(to), checkZone(zone));
+}
+
+/** Moves or renames a Google Event the owner organises, in Google, once the owner has confirmed it. */
+export async function changeOwnedGoogleEvent(
+  calendarId: string,
+  googleEventId: string,
+  change: { title?: string; times?: EventTimes },
+  zone: string,
+): Promise<void> {
+  await requireSession();
+  checkText(calendarId, "An id");
+  checkText(googleEventId, "An id");
+  if (typeof change !== "object" || change === null) {
+    throw new Error("A change is needed.");
+  }
+  const times = change.times;
+  await calendars.changeGoogleEvent({
+    calendarId,
+    googleEventId,
+    ...(change.title === undefined ? {} : { title: String(change.title) }),
+    ...(times === undefined ? {} : { times: { day: times.day, start: times.start, end: times.end } }),
+    zone: checkZone(zone),
+  });
+}
+
+/**
+ * Deletes a Google Event the owner organises, in Google. `confirmed` says the
+ * owner confirmed it; the Calendars module refuses the delete without it.
+ */
+export async function deleteOwnedGoogleEvent(
+  calendarId: string,
+  googleEventId: string,
+  confirmed: boolean,
+): Promise<void> {
+  await requireSession();
+  checkText(calendarId, "An id");
+  checkText(googleEventId, "An id");
+  await calendars.removeGoogleEvent({ calendarId, googleEventId, confirmed: confirmed === true });
+}
+
+/**
+ * Moves an Event to another Calendar: made there first, then taken out of
+ * where it was. `confirmed` says the owner confirmed it; the Calendars module
+ * refuses the move without it.
+ */
+export async function moveEventToCalendar(
+  from: calendars.EventSource,
+  to: string,
+  zone: string,
+  confirmed: boolean,
+): Promise<calendars.MovedEvent> {
+  await requireSession();
+  checkText(to, "An id");
+  if (typeof from !== "object" || from === null) {
+    throw new Error("The Event to move is needed.");
+  }
+  const source: calendars.EventSource =
+    from.kind === "nexo"
+      ? { kind: "nexo", eventId: String(from.eventId) }
+      : { kind: "google", calendarId: String(from.calendarId), googleEventId: String(from.googleEventId) };
+  return calendars.moveEvent({ from: source, to, zone: checkZone(zone), confirmed: confirmed === true });
+}
+
+/** The Calendar the owner chose for new Events (GLOSSARY.md, Default calendar). */
+export async function loadDefaultCalendar(): Promise<string> {
+  await requireSession();
+  return calendars.defaultCalendar();
+}
+
+/** Makes nexo's own Calendar, or a Google calendar nexo may write to, the Default calendar. */
+export async function chooseDefaultCalendar(id: string): Promise<void> {
+  await requireSession();
+  checkText(id, "An id");
+  await calendars.chooseDefaultCalendar(id);
+}
+
+/**
+ * Makes a new Event in a Google calendar the owner chose for it, in their
+ * zone. The owner chose the calendar on the Event, so there is no further
+ * confirmation (ADR-0006). Returns the Event as the Calendar lists it.
+ */
+export async function addEventToGoogle(
+  calendarId: string,
+  title: string,
+  times: EventTimes,
+  zone: string,
+): Promise<calendars.ExternalEvent> {
+  await requireSession();
+  checkText(calendarId, "An id");
+  checkText(title, "A title");
+  if (typeof times !== "object" || times === null) {
+    throw new Error("An Event's day, start and end are needed.");
+  }
+  return calendars.addGoogleEvent({
+    calendarId,
+    title,
+    times: { day: times.day, start: times.start, end: times.end },
+    zone: checkZone(zone),
+  });
 }

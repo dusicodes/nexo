@@ -54,6 +54,13 @@ export function zonedInstant(wallClock: number, zone: string): number {
   return wallClock - offsetAt(guess, zone);
 }
 
+/** The ISO instant of a wall-clock time on a day in `zone`; "24:00" is the next midnight. */
+export function instantAt(day: LocalDate, time: WallClockTime, zone: string): string {
+  const [hours, minutes] = time.split(":").map(Number);
+  const wallClock = Date.parse(`${day}T00:00:00Z`) + (hours * 60 + minutes) * 60_000;
+  return new Date(zonedInstant(wallClock, zone)).toISOString();
+}
+
 /** The owner's day and minutes since midnight at `instant` in `zone`. */
 export function wallClockAt(instant: number, zone: string): { day: LocalDate; minutes: number } {
   const { year, month, day, hour, minute } = partsAt(instant, zone);

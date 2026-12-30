@@ -1,6 +1,6 @@
 {
-  "id": "1e572b29-2007-4b43-95f5-4aaf98a8bd48",
-  "prevId": "4836add5-ec6c-450f-a1fa-4b698f0169e8",
+  "id": "aeb08aa0-d787-4aa1-853a-3cbd0d9d967b",
+  "prevId": "a170fac2-eb07-4e9a-a045-c42dd0a39c33",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -700,6 +700,13 @@
           "notNull": true,
           "default": true
         },
+        "editable": {
+          "name": "editable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "events": {
           "name": "events",
           "type": "text",
@@ -811,6 +818,13 @@
           "notNull": true,
           "default": false
         },
+        "can_write": {
+          "name": "can_write",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "fetched_at": {
           "name": "fetched_at",
           "type": "timestamp with time zone",
@@ -847,173 +861,97 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.notebooks": {
-      "name": "notebooks",
+    "public.google_links": {
+      "name": "google_links",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
+        "kind": {
+          "name": "kind",
           "type": "text",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true
         },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
+        "item_id": {
+          "name": "item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calendar_id": {
+          "name": "calendar_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "google_event_id": {
+          "name": "google_event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "zone": {
+          "name": "zone",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "identity": {
-            "type": "byDefault",
-            "name": "notebooks_seq_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name_key": {
-          "name": "name_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
+          "default": "'UTC'"
         },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "now()"
         }
       },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "notebooks_name_key_unique": {
-          "name": "notebooks_name_key_unique",
-          "nullsNotDistinct": false,
+      "indexes": {
+        "google_links_event_idx": {
+          "name": "google_links_event_idx",
           "columns": [
-            "name_key"
-          ]
+            {
+              "expression": "calendar_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "google_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.notes": {
-      "name": "notes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "identity": {
-            "type": "byDefault",
-            "name": "notes_seq_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "title_key": {
-          "name": "title_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "notebook_id": {
-          "name": "notebook_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "journal_day": {
-          "name": "journal_day",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
       "foreignKeys": {
-        "notes_notebook_id_notebooks_id_fk": {
-          "name": "notes_notebook_id_notebooks_id_fk",
-          "tableFrom": "notes",
-          "tableTo": "notebooks",
+        "google_links_calendar_id_account_calendars_id_fk": {
+          "name": "google_links_calendar_id_account_calendars_id_fk",
+          "tableFrom": "google_links",
+          "tableTo": "account_calendars",
           "columnsFrom": [
-            "notebook_id"
+            "calendar_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "notes_title_key_unique": {
-          "name": "notes_title_key_unique",
-          "nullsNotDistinct": false,
+      "compositePrimaryKeys": {
+        "google_links_kind_item_id_pk": {
+          "name": "google_links_kind_item_id_pk",
           "columns": [
-            "title_key"
-          ]
-        },
-        "notes_journal_day_unique": {
-          "name": "notes_journal_day_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "journal_day"
+            "kind",
+            "item_id"
           ]
         }
       },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

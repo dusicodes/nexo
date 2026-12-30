@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spansOnDays, wallClockAt, zonedInstant } from "./zones";
+import { instantAt, spansOnDays, wallClockAt, zonedInstant } from "./zones";
 
 describe("time zones", () => {
   it("turn a wall-clock time into the instant it names", () => {
@@ -60,5 +60,11 @@ describe("placing a timed outside Event on the owner's days", () => {
 
   it("shows nothing for days that are not shown", () => {
     expect(spansOnDays("2026-12-05T10:00:00Z", "2026-12-05T11:00:00Z", week, "UTC")).toEqual([]);
+  });
+
+  it("name the instant of a day and wall-clock time, 24:00 being the next midnight", () => {
+    expect(instantAt("2026-07-01", "09:00", "Europe/London")).toBe("2026-07-01T08:00:00.000Z");
+    expect(instantAt("2026-12-01", "09:30", "Asia/Kolkata")).toBe("2026-12-01T04:00:00.000Z");
+    expect(instantAt("2026-12-31", "24:00", "Europe/London")).toBe("2027-01-01T00:00:00.000Z");
   });
 });

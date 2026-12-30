@@ -5,10 +5,13 @@ import { cn } from "cn";
 import { NEXO_COLOUR, nextColour, type CalendarColour } from "@/calendar/colours";
 import { isVisible } from "@/calendar/visibility";
 import { toMinutes, type Placement, type WallClockTime } from "@/calendar/times";
-import { spansOnDays } from "@/calendar/zones";
+import { spansOnDays, wallClockAt } from "@/calendar/zones";
+import type { CalendarEvent } from "@/events/events";
 import type { AccountCalendar, OwnerCalendar, SubscriptionCalendar, ExternalEvent } from "@/calendars/calendars";
 import type { LocalDate } from "@/tasks/local-date";
 import { AccountChip, CONNECT_URL, OUTCOME } from "./calendar-accounts";
+import { DefaultCalendarChoice } from "./calendar-default";
+import { MoveButton, TitleInput } from "./calendar-events";
 import { Swatches } from "./swatches";
 import type { SubscribeProblem, useCalendars } from "./use-calendars";
 import { useConnectOutcome } from "./use-connect-outcome";
@@ -32,6 +35,8 @@ export type OutsideSpan = {
   day: LocalDate;
   start: WallClockTime;
   end: WallClockTime;
+  /** True when nexo may move or delete the Event in Google (GLOSSARY.md, Event) and this span is all of it. */
+  editable: boolean;
 };
 
 /** The shown outside Calendars' timed Events on `day`, in `zone`'s wall-clock time. */
@@ -50,6 +55,10 @@ export function outsideSpansOfDay(
           location: event.location,
           calendarId: event.calendarId,
           ...span,
+          // Only an Event that starts and ends on one day can be moved as a whole.
+          editable:
+            event.editable === true &&
+            wallClockAt(Date.parse(event.start), zone).day === wallClockAt(Date.parse(event.end), zone).day,
         })),
   );
 }
@@ -68,11 +77,11 @@ const colourOf = (calendars: OwnerCalendar[] | null, id: string): CalendarColour
 
 const nameOf = (calendars: OwnerCalendar[] | null, id: string) => calendarOf(calendars, id)?.name ?? "";
 
-/** What hovering an outside Event says: its Calendar, where it is from, and that it can't be moved. */
-function aboutEvent(calendars: OwnerCalendar[] | null, id: string): string {
+/** What hovering an outside Event says: its Calendar, where it is from, and whether nexo can change it. */
+function aboutEvent(calendars: OwnerCalendar[] | null, id: string, editable = false): string {
   const calendar = calendarOf(calendars, id);
   const from = calendar?.kind === "account" ? `from ${calendar.account}` : "from a calendar link";
-  return `${calendar?.name ?? ""} · ${from}, read-only`;
+  return `${calendar?.name ?? ""} · ${from}, ${editable ? "drag to move it, double-click to rename it" : "read-only"}`;
 }
 
 /** The shown outside Calendars' all-day Events on `day`, for its top strip. */
@@ -113,12 +122,35 @@ export function OutsideDayEvents({
   hourPx,
   calendars,
   isPast,
+  heldId,
+  pendingId,
+  onPress,
+  onDelete,
+  onMove,
+  renamingId,
+  onRename,
+  onTitle,
+  onStopRenaming,
 }: {
   spans: OutsideSpan[];
   placed: Map<string, Placement>;
   hourPx: number;
   calendars: OwnerCalendar[] | null;
   isPast: (span: OutsideSpan) => boolean;
+  /** The Event being dragged, which floats above the rest. */
+  heldId: string | null;
+  /** The Event whose change waits for the owner to confirm it in Google; drawn pencilled in. */
+  pendingId: string | null;
+  /** A press on an Event nexo may change: its bottom edge resizes it, anywhere else moves it. */
+  onPress: (event: React.PointerEvent, calendarEvent: CalendarEvent, edge: boolean) => void;
+  onDelete: (span: OutsideSpan) => void;
+  /** Starts moving an Event to another Calendar; absent when there is nowhere else for it to go. */
+  onMove?: (span: OutsideSpan) => void;
+  /** The Event whose title is being changed. */
+  renamingId: string | null;
+  onRename: (span: OutsideSpan) => void;
+  onTitle: (span: OutsideSpan, title: string) => void;
+  onStopRenaming: () => void;
 }) {
   return spans.map((span) => {
     const { column, columns } = placed.get(span.id) ?? { column: 0, columns: 1 };
@@ -126,17 +158,40 @@ export function OutsideDayEvents({
     const height = Math.max(((toMinutes(span.end) - toMinutes(span.start)) / 60) * hourPx, 18) - 2;
     const time = `${span.start}–${span.end}`;
     const name = nameOf(calendars, span.calendarId);
+    const asEvent: CalendarEvent = { id: span.id, title: span.title, day: span.day, start: span.start, end: span.end };
     return (
       <div
         key={span.id}
         role="group"
         aria-label={`${span.title}, ${time}, from ${name}`}
-        title={aboutEvent(calendars, span.calendarId)}
+        title={aboutEvent(calendars, span.calendarId, span.editable === true)}
         data-calendar-colour={colourOf(calendars, span.calendarId)}
+        tabIndex={span.editable ? 0 : undefined}
         className={cn(
-          "calendar-wash absolute overflow-hidden rounded-lg px-[7px] py-[3px] text-[12.5px] leading-[1.3] text-foreground",
-          isPast(span) && "opacity-55",
+          "group/event calendar-wash absolute overflow-hidden rounded-lg px-[7px] py-[3px] text-[12.5px] leading-[1.3] text-foreground",
+          span.editable && "cursor-grab touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          heldId === span.id && "z-20 cursor-grabbing shadow-[0_10px_26px_var(--panel-shadow)]",
+          heldId !== span.id && isPast(span) && "opacity-55",
+          pendingId === span.id && "opacity-70 outline-1 outline-dashed outline-foreground",
         )}
+        onPointerDown={(pointer) => {
+          if (span.editable && !(pointer.target as HTMLElement).closest("button, input")) {
+            onPress(pointer, asEvent, false);
+          }
+        }}
+        onDoubleClick={() => span.editable && onRename(span)}
+        onKeyDown={(key) => {
+          if (!span.editable || key.target !== key.currentTarget) {
+            return;
+          }
+          if (key.key === "Enter") {
+            key.preventDefault();
+            onRename(span);
+          } else if (key.key === "Delete" || key.key === "Backspace") {
+            key.preventDefault();
+            onDelete(span);
+          }
+        }}
         style={{
           top,
           height,
@@ -144,12 +199,39 @@ export function OutsideDayEvents({
           width: `calc(100% / ${columns} - 4px)`,
         }}
       >
-        <span className="block truncate">{span.title}</span>
+        {renamingId === span.id ? (
+          <TitleInput
+            title={span.title}
+            onDone={(title) => onTitle(span, title)}
+            onCancel={onStopRenaming}
+            selectOnFocus
+          />
+        ) : (
+          <span className="block truncate">{span.title}</span>
+        )}
         {height > 34 && (
           <span className="block truncate font-serif text-[11.5px] italic tabular-nums">
             {time}
             {span.location !== null && ` · ${span.location}`}
           </span>
+        )}
+        {span.editable && renamingId !== span.id && (
+          <>
+            {onMove !== undefined && <MoveButton title={span.title} onClick={() => onMove(span)} />}
+            <button
+              type="button"
+              aria-label={`Delete ${span.title} from Google`}
+              className="absolute top-px right-[5px] text-sm text-foreground opacity-0 transition-opacity group-hover/event:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:outline-none"
+              onClick={() => onDelete(span)}
+            >
+              ×
+            </button>
+            <span
+              aria-hidden="true"
+              className="absolute inset-x-0 bottom-0 h-[7px] cursor-ns-resize"
+              onPointerDown={(pointer) => onPress(pointer, asEvent, true)}
+            />
+          </>
         )}
       </div>
     );
@@ -283,12 +365,13 @@ export function CalendarList({ calendars }: { calendars: Calendars }) {
         </button>
         <a
           href={CONNECT_URL}
-          title="nexo only reads its calendars"
+          title="nexo reads its calendars, and adds Events to them if you allow it"
           className="px-1.5 font-serif text-sm text-muted-foreground italic transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Add a Google account
         </a>
       </div>
+      <DefaultCalendarChoice calendars={calendars} />
       {notes.length > 0 && <p className="mt-2 font-serif text-[13px] text-faint italic">{notes.join(" ")}</p>}
       {outcome !== null && (
         <p role="status" className="mt-2 font-serif text-sm text-muted-foreground italic">

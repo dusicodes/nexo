@@ -27,7 +27,21 @@ import * as accounts from "./accounts";
  */
 
 export { NEXO_CALENDAR_ID };
-export { ConnectAccountError, type AccountCalendar, type ConnectFailure } from "./accounts";
+export {
+  ConnectAccountError,
+  GoogleWriteError,
+  NotEditableError,
+  NotWritableError,
+  type AccountCalendar,
+  type ConnectFailure,
+} from "./accounts";
+export {
+  addGoogleEvent,
+  changeGoogleEvent,
+  ConfirmationNeededError,
+  removeGoogleEvent,
+} from "./owned";
+export { moveEvent, SameCalendarError, type EventSource, type MovedEvent } from "./moving";
 
 export type NexoCalendar = {
   kind: "nexo";
@@ -101,6 +115,7 @@ export class CalendarNotFoundError extends Error {
 
 const NEXO_SHOWN_KEY = "calendar.nexo.shown";
 const NEXO_COLOUR_KEY = "calendar.nexo.colour";
+const DEFAULT_KEY = "calendar.default";
 
 type SubscriptionRow = typeof subscriptions.$inferSelect;
 
@@ -137,6 +152,31 @@ async function keepNexoSetting(key: string, value: unknown): Promise<void> {
 
 async function subscriptionRows(): Promise<SubscriptionRow[]> {
   return getDb().select().from(subscriptions).orderBy(asc(subscriptions.seq));
+}
+
+/**
+ * The Calendar the owner chose for new Events (GLOSSARY.md, Default
+ * calendar): nexo's own until they choose a Google calendar. It may since
+ * have stopped taking Events; `defaultTarget` (src/calendar/targets.ts) says
+ * where new Events go then.
+ */
+export async function defaultCalendar(): Promise<string> {
+  const [row] = await getDb().select().from(settings).where(eq(settings.key, DEFAULT_KEY));
+  return typeof row?.value === "string" ? row.value : NEXO_CALENDAR_ID;
+}
+
+/** Makes nexo's own Calendar, or a Google calendar nexo may write to, the Default calendar. */
+export async function chooseDefaultCalendar(id: string): Promise<void> {
+  if (id !== NEXO_CALENDAR_ID) {
+    const calendar = (await accounts.list()).find((candidate) => candidate.id === id);
+    if (calendar === undefined) {
+      throw new CalendarNotFoundError(id);
+    }
+    if (!calendar.writable || calendar.reconnect) {
+      throw new accounts.NotWritableError(id);
+    }
+  }
+  await keepNexoSetting(DEFAULT_KEY, id);
 }
 
 /** Every Calendar: nexo's own first, then the Calendar accounts', then the Subscriptions. */
@@ -320,8 +360,8 @@ export async function unsubscribe(id: string): Promise<void> {
 }
 
 /** Connects a Google account from the code its consent screen gave back. */
-export async function connectAccount(input: { code: string; redirectUri: string }): Promise<void> {
-  await accounts.connect(input);
+export async function connectAccount(input: { code: string; redirectUri: string }): Promise<{ canWrite: boolean }> {
+  return accounts.connect(input);
 }
 
 /** Switches every Calendar of a Google account on or off at once, keeping each one's own switch. */

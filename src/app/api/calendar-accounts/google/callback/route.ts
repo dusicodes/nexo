@@ -28,8 +28,8 @@ async function answer(request: NextRequest, session: string): Promise<ConnectOut
     return query.get("error") === "access_denied" ? "denied" : "failed";
   }
   try {
-    await connectAccount({ code, redirectUri: redirectUri() });
-    return "connected";
+    const { canWrite } = await connectAccount({ code, redirectUri: redirectUri() });
+    return canWrite ? "connected" : "connected-read-only";
   } catch (error) {
     console.error("Couldn't connect a Calendar account:", error);
     return error instanceof ConnectAccountError ? error.reason : "failed";

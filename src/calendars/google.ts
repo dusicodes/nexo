@@ -1,14 +1,21 @@
+import type { GoogleWallTime } from "@/calendar/targets";
 import { readAuthConfig } from "@/lib/auth-config";
 
 /**
  * The Google adapter for Calendar accounts: the OAuth steps and the two
- * Calendar API reads nexo makes. It only reads (the one scope is
- * calendar.readonly) and runs only on the server, with the same OAuth client
- * as sign-in. Connecting is separate from signing in: it does not go through
+ * Calendar API calls nexo makes. It runs only on the server, with the same
+ * OAuth client as sign-in. Connecting is separate from signing in: it does not go through
  * Better Auth, whose allowlist would refuse a school account.
  */
 
+/** Reading the owner's calendars and their Events. Without it an account cannot be connected. */
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+/**
+ * Creating, changing and deleting Events (not calendars themselves). The
+ * owner may leave it unticked on the consent screen: the account then
+ * connects read-only.
+ */
+export const WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -27,6 +34,18 @@ export class GoogleAccessRevokedError extends Error {
   }
 }
 
+/** Google answered a write with an error; `status` is its HTTP status. */
+export class GoogleRequestError extends Error {
+  constructor(readonly status: number, path: string) {
+    super(`Google Calendar answered HTTP ${status} for ${path}`);
+    this.name = "GoogleRequestError";
+  }
+}
+
+/** True when Google says the Event is not there any more. */
+export const isGone = (error: unknown) =>
+  error instanceof GoogleRequestError && (error.status === 404 || error.status === 410);
+
 /** One entry of an account's calendar list. */
 export type GoogleCalendar = {
   id: string;
@@ -34,9 +53,11 @@ export type GoogleCalendar = {
   summaryOverride?: string;
   backgroundColor?: string;
   primary?: boolean;
+  /** What the owner may do in it; "owner" and "writer" may change its Events. */
+  accessRole?: string;
 };
 
-type GoogleTime = { date?: string; dateTime?: string };
+type GoogleTime = { date?: string; dateTime?: string; timeZone?: string };
 
 /** One occurrence from a calendar; repeating Events arrive already expanded. */
 export type GoogleEvent = {
@@ -47,16 +68,23 @@ export type GoogleEvent = {
   location?: string;
   start?: GoogleTime;
   end?: GoogleTime;
+  organizer?: { self?: boolean };
+  creator?: { self?: boolean };
+  /** Everyone invited; an Event with no one but the owner may have just their own entry. */
+  attendees?: { self?: boolean; email?: string }[];
+  recurrence?: string[];
+  /** Set on one occurrence of a repeating Event. */
+  recurringEventId?: string;
 };
 
-/** Where to send the owner to let nexo read an account's calendars. */
+/** Where to send the owner to let nexo read, and write Events to, an account's calendars. */
 export function consentUrl({ state, redirectUri }: { state: string; redirectUri: string }): string {
   const url = new URL(AUTH_URL);
   url.search = new URLSearchParams({
     client_id: readAuthConfig().googleClientId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: CALENDAR_SCOPE,
+    scope: `${CALENDAR_SCOPE} ${WRITE_SCOPE}`,
     // A refresh token, so the Calendars keep refreshing on later days; Google
     // gives one only when it shows the consent screen.
     access_type: "offline",
@@ -143,4 +171,55 @@ export function listEvents(bearer: string, calendarId: string, from: Date, to: D
     { singleEvents: "true", maxResults: "2500", timeMin: from.toISOString(), timeMax: to.toISOString() },
     bearer,
   );
+}
+
+/** An Event nexo writes: its title and when, in the owner's zone. */
+export type NewGoogleEvent = { summary: string; start: GoogleWallTime; end: GoogleWallTime };
+
+/**
+ * Creates an Event in a calendar. Google is told not to send anyone an update:
+ * what nexo writes is the owner's own Event, with no guests.
+ */
+export async function insertEvent(bearer: string, calendarId: string, event: NewGoogleEvent): Promise<GoogleEvent> {
+  const path = `/calendars/${encodeURIComponent(calendarId)}/events`;
+  const response = await send(`${API}${path}?sendUpdates=none`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+    body: JSON.stringify(event),
+  });
+  if (!response.ok) {
+    throw new GoogleRequestError(response.status, path);
+  }
+  return (await response.json()) as GoogleEvent;
+}
+
+/** Changes an Event's title or times. Nobody is told: nexo only writes Events with no guests. */
+export async function patchEvent(
+  bearer: string,
+  calendarId: string,
+  eventId: string,
+  changes: Partial<NewGoogleEvent>,
+): Promise<GoogleEvent> {
+  const path = `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const response = await send(`${API}${path}?sendUpdates=none`, {
+    method: "PATCH",
+    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  if (!response.ok) {
+    throw new GoogleRequestError(response.status, path);
+  }
+  return (await response.json()) as GoogleEvent;
+}
+
+/** Deletes an Event. */
+export async function deleteEvent(bearer: string, calendarId: string, eventId: string): Promise<void> {
+  const path = `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const response = await send(`${API}${path}?sendUpdates=none`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${bearer}` },
+  });
+  if (!response.ok) {
+    throw new GoogleRequestError(response.status, path);
+  }
 }

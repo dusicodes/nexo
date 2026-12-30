@@ -83,6 +83,15 @@ export async function add(event: Omit<CalendarEvent, "id">): Promise<CalendarEve
   return toCalendarEvent(created);
 }
 
+/** One Event by id. */
+export async function get(id: string): Promise<CalendarEvent> {
+  const [row] = await getDb().select().from(events).where(eq(events.id, id));
+  if (row === undefined) {
+    throw new EventNotFoundError(id);
+  }
+  return toCalendarEvent(row);
+}
+
 /** The Events on the days from `from` to `to`, both included, by day and then start. */
 export async function between(from: LocalDate, to: LocalDate): Promise<CalendarEvent[]> {
   assertLocalDate(from);

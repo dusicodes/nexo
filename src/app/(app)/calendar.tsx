@@ -13,6 +13,7 @@ import { dayAgenda, type AgendaEntry } from "@/calendar/agenda";
 import { NEXO_CALENDAR_ID, NEXO_COLOUR, type CalendarColour } from "@/calendar/colours";
 import { nextUp, sideBySide, toMinutes } from "@/calendar/times";
 import type { CalendarEvent, EventTimes } from "@/events/events";
+import type { ExternalEvent } from "@/calendars/calendars";
 import { startOfLocalDate, type LocalDate } from "@/tasks/local-date";
 import {
   DAY_HOURS,
@@ -22,6 +23,7 @@ import {
   eventsOfDay,
   heldId,
   heldTaskPlan,
+  heldTimes,
   useEventDrag,
 } from "./calendar-events";
 import { loadEvents } from "./calendar-actions";
@@ -33,6 +35,9 @@ import {
   outsideSpansOfDay,
 } from "./calendar-subscriptions";
 import { isVisible } from "@/calendar/visibility";
+import { googleTargets } from "@/calendar/targets";
+import type { NexoCalendar } from "@/calendars/calendars";
+import { CalendarPicker, type PickableCalendar } from "./calendar-picker";
 import { DayTasks, leavingStrip, StripTasks, tasksOfDay } from "./calendar-tasks";
 import { useLocalDate, useMinuteOfDay } from "./clock";
 import { UndoToast } from "./undo-toast";
@@ -68,22 +73,77 @@ export function Calendar() {
   const calendarEvents = useEvents(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const calendars = useCalendars(days?.[0] ?? null, days?.[days.length - 1] ?? null);
   const nexoShown = calendars.isShown(NEXO_CALENDAR_ID);
+  // A new Event is drawn only where it will show once saved: nexo's own while on, or the Default calendar in Google.
+  const canDraw = nexoShown || calendars.defaultTarget.id !== NEXO_CALENDAR_ID;
   const nexoColour =
     calendars.calendars?.find((calendar) => calendar.id === NEXO_CALENDAR_ID)?.colour ?? NEXO_COLOUR;
   const calendarTasks = useCalendarTasks(days?.[0] ?? null, days?.[days.length - 1] ?? null);
+  // An Event of nexo's own, or a Google Event the owner organises, by where it is now.
+  type Movable = { kind: "nexo"; event: CalendarEvent } | { kind: "google"; event: ExternalEvent };
+  const calendarOf = (item: Movable) => (item.kind === "nexo" ? NEXO_CALENDAR_ID : item.event.calendarId);
+  // The Event whose new Calendar is being chosen.
+  const [moving, setMoving] = useState<Movable | null>(null);
+  // A change that cannot be undone, waiting for the owner to confirm it (ADR-0006, principle 6).
+  const [pending, setPending] = useState<
+    { kind: "google-delete"; event: ExternalEvent } | { kind: "calendar-move"; item: Movable; to: string } | null
+  >(null);
+  const nameOf = (calendarId: string) =>
+    calendars.calendars?.find((calendar) => calendar.id === calendarId)?.name ?? "Google";
+  const placeOf = (calendarId: string) =>
+    calendarId === NEXO_CALENDAR_ID ? "nexo" : `Google · ${nameOf(calendarId)}`;
+  const pendingMessage = (change: NonNullable<typeof pending>) =>
+    change.kind === "google-delete"
+      ? `Delete “${change.event.title}” from Google · ${nameOf(change.event.calendarId)}?`
+      : `Move “${change.item.event.title}” from ${placeOf(calendarOf(change.item))} to ${placeOf(change.to)}?`;
+  const confirmPending = () => {
+    if (pending?.kind === "google-delete") {
+      calendars.deleteGoogleEvent(pending.event);
+    } else if (pending?.kind === "calendar-move") {
+      const { item, to } = pending;
+      calendars.moveToCalendar(item.event, to).then((moved) => {
+        if (moved !== null && item.kind === "nexo") {
+          calendarEvents.forget(item.event.id);
+        }
+        if (moved?.kind === "nexo") {
+          calendarEvents.adopt(moved.event);
+        }
+      });
+    }
+    setPending(null);
+  };
+  useEffect(() => {
+    if (pending === null) {
+      return;
+    }
+    const cancel = (key: KeyboardEvent) => key.key === "Escape" && setPending(null);
+    document.addEventListener("keydown", cancel);
+    return () => document.removeEventListener("keydown", cancel);
+  }, [pending]);
   // A new Event drawn on the grid, waiting for its title before it is saved.
   const [draft, setDraft] = useState<(EventTimes & { title: string }) | null>(null);
+  // The Calendar the new Event goes to: the Default calendar unless the owner picks another for it.
+  const [draftCalendar, setDraftCalendar] = useState<string>(NEXO_CALENDAR_ID);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const { drag, pressHours, pressEvent, pressTask } = useEventDrag({
     onDraw: (times) => {
       setDraft({ title: "", ...times });
+      setDraftCalendar(calendars.defaultTarget.id);
       setRenamingId(DRAFT_ID);
     },
     // The new Event, moved before it is named, is not saved until it is.
-    onReschedule: (id, times) =>
-      id === DRAFT_ID
-        ? setDraft((current) => current && { ...current, ...times })
-        : calendarEvents.reschedule(id, times),
+    onReschedule: (id, times) => {
+      if (id === DRAFT_ID) {
+        setDraft((current) => current && { ...current, ...times });
+      } else if (calendarEvents.events.some((other) => other.id === id)) {
+        calendarEvents.reschedule(id, times);
+      } else {
+        // Not one of nexo's: a Google Event the owner organises, which Google must be told about.
+        const outside = calendars.events.find((other) => other.id === id && !other.allDay);
+        if (outside !== undefined) {
+          calendars.moveGoogleEvent(outside, times);
+        }
+      }
+    },
     onPlanTask: calendarTasks.plan,
   });
 
@@ -93,12 +153,33 @@ export function Calendar() {
   };
   const saveTitle = (event: CalendarEvent, title: string) => {
     if (event.id === DRAFT_ID) {
-      calendarEvents.add(title, event);
+      const times = { day: event.day, start: event.start, end: event.end };
+      if (draftTargets.some((calendar) => calendar.id === draftCalendar && calendar.kind === "account")) {
+        calendars.addGoogleEvent(draftCalendar, title, times);
+      } else {
+        calendarEvents.add(title, times);
+      }
     } else if (title.trim() !== event.title) {
       calendarEvents.rename(event.id, title);
     }
     stopRenaming();
   };
+  // Where a new Event can go: nexo's own, then the Google calendars that can take it.
+  const draftTargets: PickableCalendar[] = [
+    // nexo's own only while it is switched on, or the new Event would vanish once saved.
+    ...(calendars.calendars ?? []).filter(
+      (calendar): calendar is NexoCalendar => calendar.kind === "nexo" && nexoShown,
+    ),
+    ...googleTargets(calendars.calendars ?? []),
+  ];
+  // Where an Event can be moved: nexo's own (even while switched off), then the Google calendars that can take it.
+  const moveTargets: PickableCalendar[] = [
+    ...(calendars.calendars ?? []).filter((calendar): calendar is NexoCalendar => calendar.kind === "nexo"),
+    ...googleTargets(calendars.calendars ?? []),
+  ];
+  const outsideEvent = (id: string) => calendars.events.find((other) => other.id === id && !other.allDay);
+  const draftColour =
+    draftTargets.find((calendar) => calendar.id === draftCalendar)?.colour ?? nexoColour;
   const isPast = ({ day, end }: { day: LocalDate; end: string }) =>
     today !== null &&
     now !== null &&
@@ -127,6 +208,12 @@ export function Calendar() {
 
   const title = rangeTitle(days);
   const zone = ownZone();
+  // A Google Event being dragged, or moved and waiting to be confirmed, shows where it would land.
+  const heldSpan =
+    heldTimes(drag);
+  const outsideSpans = days
+    .flatMap((day) => outsideSpansOfDay(day, calendars.events, calendars.isShown, zone))
+    .map((span) => (heldSpan?.id === span.id ? { ...span, ...heldSpan.times } : span));
   const columns = {
     gridTemplateColumns: `44px repeat(${days.length}, minmax(0, 1fr))`,
   };
@@ -186,6 +273,81 @@ export function Calendar() {
       </div>
 
       <CalendarList calendars={calendars} />
+
+      {draft !== null && renamingId === DRAFT_ID && draftTargets.length > 1 && (
+        <div
+          role="group"
+          aria-label="Where the new Event goes"
+          className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-serif text-sm text-muted-foreground italic"
+        >
+          <span>Enter adds it to</span>
+          <CalendarPicker
+            label="Calendar of the new Event"
+            value={draftCalendar}
+            options={draftTargets}
+            keepsTitle
+            onChoose={(id) => {
+              setDraftCalendar(id);
+              // Back to the title, so Enter saves it there.
+              document.querySelector<HTMLInputElement>("[data-event-title]")?.focus();
+            }}
+          />
+          {draftCalendar !== NEXO_CALENDAR_ID && <span>in Google</span>}
+        </div>
+      )}
+
+      {pending !== null && (
+        <div
+          role="group"
+          aria-label="Confirm the change in Google"
+          className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-serif text-sm text-muted-foreground italic"
+        >
+          <span>{pendingMessage(pending)}</span>
+          <button
+            type="button"
+            autoFocus
+            className="rounded text-link italic hover:text-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={confirmPending}
+          >
+            {pending.kind === "google-delete" ? "Delete in Google" : "Move it"}
+          </button>
+          <button
+            type="button"
+            className="rounded italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setPending(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {moving !== null && pending === null && (
+        <div
+          role="group"
+          aria-label="Move an Event to another calendar"
+          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-serif text-sm text-muted-foreground italic"
+        >
+          <span>Move “{moving.event.title}” to</span>
+          <CalendarPicker
+            label="New calendar"
+            value={calendarOf(moving)}
+            options={moveTargets}
+            onChoose={(id) => {
+              if (id !== calendarOf(moving)) {
+                setPending({ kind: "calendar-move", item: moving, to: id });
+              }
+              setMoving(null);
+            }}
+          />
+          <button
+            type="button"
+            className="rounded italic hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setMoving(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
 
       <section aria-label={title} className="mt-7 overflow-x-auto pb-2">
         <div className={cn(view === "week" && "min-w-[600px]")}>
@@ -256,10 +418,8 @@ export function Calendar() {
                 )}
               </div>
               {days.map((day) => {
-                const own = nexoShown
-                  ? eventsOfDay(day, calendarEvents.events, drag, draft)
-                  : [];
-                const outside = outsideSpansOfDay(day, calendars.events, calendars.isShown, zone);
+                const own = eventsOfDay(day, nexoShown ? calendarEvents.events : [], drag, draft);
+                const outside = outsideSpans.filter((span) => span.day === day);
                 const timedTasks = tasksOfDay(day, calendarTasks.tasks, held).hours;
                 // Events, Subscription Events and timed Tasks share the day's width where they overlap.
                 const placed = sideBySide([
@@ -273,12 +433,12 @@ export function Calendar() {
                     {...{ [DAY_HOURS]: day }}
                     className={cn(
                       "relative border-l border-border",
-                      nexoShown && "cursor-crosshair",
+                      canDraw && "cursor-crosshair",
                     )}
                     onPointerDown={(pointer) => {
                       // Only a press on the empty hours draws; Events handle their own.
-                      // With nexo's own Calendar switched off, a new Event would vanish, so none is drawn.
-                      if (nexoShown && pointer.target === pointer.currentTarget) {
+                      // A new Event goes where it can be seen: with nexo's own switched off, only to Google.
+                      if (canDraw && pointer.target === pointer.currentTarget) {
                         pressHours(pointer);
                       }
                     }}
@@ -303,10 +463,46 @@ export function Calendar() {
                       hourPx={HOUR_PX}
                       calendars={calendars.calendars}
                       isPast={isPast}
+                      heldId={heldId(drag)}
+                      pendingId={
+                        pending?.kind === "google-delete"
+                          ? pending.event.id
+                          : pending?.kind === "calendar-move"
+                            ? pending.item.event.id
+                            : null
+                      }
+                      onPress={pressEvent}
+                      onDelete={(span) => {
+                        const outside = outsideEvent(span.id);
+                        if (outside !== undefined) {
+                          setPending({ kind: "google-delete", event: outside });
+                        }
+                      }}
+                      onMove={
+                        moveTargets.length > 1
+                          ? (span) => {
+                              const outside = outsideEvent(span.id);
+                              if (outside !== undefined) {
+                                setMoving({ kind: "google", event: outside });
+                              }
+                            }
+                          : undefined
+                      }
+                      renamingId={renamingId}
+                      onRename={(span) => setRenamingId(span.id)}
+                      onStopRenaming={stopRenaming}
+                      onTitle={(span, title) => {
+                        const outside = outsideEvent(span.id);
+                        if (outside !== undefined) {
+                          calendars.renameGoogleEvent(outside, title);
+                        }
+                        stopRenaming();
+                      }}
                     />
                     <DayEvents
                       events={own}
                       colour={nexoColour}
+                      draftColour={draftColour}
                       placed={placed}
                       hourPx={HOUR_PX}
                       heldId={heldId(drag)}
@@ -316,6 +512,9 @@ export function Calendar() {
                       onRename={(event) => setRenamingId(event.id)}
                       onStopRenaming={stopRenaming}
                       onTitle={saveTitle}
+                      onMove={
+                        moveTargets.length > 1 ? (event) => setMoving({ kind: "nexo", event }) : undefined
+                      }
                       onDraftTyped={(title) =>
                         setDraft((current) => current && { ...current, title })
                       }
