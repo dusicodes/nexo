@@ -194,11 +194,13 @@ function QuickNote({
 
   return (
     <>
-      <input
+      {/* A textarea so a long Note wraps onto more lines; Enter still saves it. */}
+      <textarea
+        rows={1}
         value={line}
         placeholder="Write a quick Note…"
         aria-label="Write a quick Note"
-        className="mt-3 block w-full rounded-[10px] bg-muted px-2.5 py-[7px] text-base outline-none placeholder:font-serif placeholder:text-faint placeholder:italic focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+        className="mt-3 block field-sizing-content w-full resize-none rounded-[10px] bg-muted px-2.5 py-[7px] text-base outline-none placeholder:font-serif placeholder:text-faint placeholder:italic focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
         onChange={(event) => setLine(event.target.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) {

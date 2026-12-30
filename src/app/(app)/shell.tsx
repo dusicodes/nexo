@@ -124,7 +124,7 @@ function Panel({
       className="fixed right-8 z-20 w-[280px] rotate-[0.7deg] cursor-pointer rounded-[18px] bg-sheet px-5 py-[18px] shadow-[0_14px_44px_var(--panel-shadow)] backdrop-blur-[14px] transition-transform duration-200 hover:rotate-0"
       onClick={(event) => {
         // Anywhere but a control focuses the feature; the controls act in place.
-        if (!(event.target as HTMLElement).closest("input, a, button")) {
+        if (!(event.target as HTMLElement).closest("input, textarea, a, button")) {
           onOpen();
         }
       }}
